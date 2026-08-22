@@ -137,6 +137,53 @@ describe('convert: document pipelines', () => {
   })
 })
 
+describe('convert: requested matrix paths', () => {
+  const csvText = 'region,sales\nnorth,120\nsouth,98'
+  const markdown = '# Plan\n\nShip **fast**.\n\n- first\n- second\n'
+
+  it('csv -> xlsx produces a readable workbook', async () => {
+    const result = await convert(csvText, { to: 'xlsx', filename: 'sales.xlsx' })
+    const bytes = result.data as Uint8Array
+    expect(bytes[0]).toBe(0x50)
+    expect(bytes[1]).toBe(0x4b)
+    const sheets = readXlsx(bytes)
+    expect(sheets[0].name).toBe('Sheet1')
+    expect(sheets[0].rows[0]).toEqual(['region', 'sales'])
+    expect(sheets[0].rows[1][1]).toBe(120)
+  })
+
+  it('csv -> pdf renders the table', async () => {
+    const result = await convert(csvText, { to: 'pdf' })
+    const raw = latin1ToString(result.data as Uint8Array)
+    expect(raw.startsWith('%PDF-')).toBe(true)
+    expect(raw).toContain('(region)')
+    expect(raw).toContain('(north)')
+    const gridRects = (raw.match(/ re f/g) ?? []).length
+    expect(gridRects).toBeGreaterThan(6)
+  })
+
+  it('md -> pdf keeps headings and list content', async () => {
+    const result = await convert(markdown, { to: 'pdf' })
+    expect(latin1ToString(result.data as Uint8Array).startsWith('%PDF-')).toBe(true)
+    const ir = readPdf(result.data as Uint8Array)
+    const headings = ir.blocks.filter((block) => block.type === 'heading')
+    expect(headings.length).toBeGreaterThanOrEqual(1)
+    const text = JSON.stringify(ir)
+    expect(text).toContain('Plan')
+    expect(text).toContain('first')
+  })
+
+  it('html -> pdf renders heading text', async () => {
+    const html = '<h2>Billing</h2><p>Invoice total <strong>420</strong>.</p>'
+    const result = await convert(html, { to: 'pdf' })
+    expect(latin1ToString(result.data as Uint8Array).startsWith('%PDF-')).toBe(true)
+    const ir = readPdf(result.data as Uint8Array)
+    const text = JSON.stringify(ir)
+    expect(text).toContain('Billing')
+    expect(text).toContain('Invoice total')
+  })
+})
+
 describe('convert: edges and errors', () => {
   it('rejects unsupported pairs like pdf -> xlsx', async () => {
     const pdfBytes = writePdf(DOC_IR)
