@@ -1,4 +1,4 @@
-﻿import type { DocumentIR } from '@anyconv/core'
+import type { DocumentIR } from '@anyconv/core'
 import { UnsupportedConversionError, latin1ToString } from '@anyconv/core'
 import { readDocx } from '@anyconv/docx'
 import { readPdf, writePdf } from '@anyconv/pdf'

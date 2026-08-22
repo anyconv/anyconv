@@ -1,4 +1,4 @@
-﻿import type { Block, DocumentIR } from '@anyconv/core'
+import type { Block, DocumentIR } from '@anyconv/core'
 import { stringToUtf8, writeZip } from '@anyconv/core'
 import { describe, expect, it } from 'vitest'
 import { readDocx } from './reader.js'

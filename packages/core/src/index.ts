@@ -1,4 +1,4 @@
-﻿export * from './types.js'
+export * from './types.js'
 export * from './errors.js'
 export * from './detect.js'
 export * from './binary.js'

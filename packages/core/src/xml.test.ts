@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { attr, children, descendants, escapeXml, firstChild, parseXml, textOf } from './xml.js'
 
 describe('parseXml', () => {

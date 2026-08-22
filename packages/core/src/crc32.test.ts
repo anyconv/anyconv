@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { crc32 } from './crc32.js'
 
 describe('crc32', () => {

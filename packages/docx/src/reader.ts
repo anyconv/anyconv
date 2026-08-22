@@ -1,4 +1,4 @@
-﻿import type { Block, DocumentIR, InlineRun, TableCell } from '@anyconv/core'
+import type { Block, DocumentIR, InlineRun, TableCell } from '@anyconv/core'
 import {
   ParseError,
   attr,

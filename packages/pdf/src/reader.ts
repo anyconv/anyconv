@@ -1,4 +1,4 @@
-﻿import type { Block, DocumentIR } from '@anyconv/core'
+import type { Block, DocumentIR } from '@anyconv/core'
 import { ParseError, inflateZlib, latin1ToString } from '@anyconv/core'
 import { textWidth } from './fonts.js'
 import {
