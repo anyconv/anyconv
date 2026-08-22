@@ -1,0 +1,170 @@
+﻿import type { DocumentIR } from '@anyconv/core'
+import { UnsupportedConversionError, latin1ToString } from '@anyconv/core'
+import { readDocx } from '@anyconv/docx'
+import { readPdf, writePdf } from '@anyconv/pdf'
+import { readXlsx, writeXlsx } from '@anyconv/xlsx'
+import { describe, expect, it } from 'vitest'
+import { convert } from './convert.js'
+
+const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
+void utf8
+
+const DOC_IR: DocumentIR = {
+  title: 'Report',
+  blocks: [
+    { type: 'heading', level: 1, runs: [{ text: 'Overview' }] },
+    { type: 'paragraph', runs: [{ text: 'Growth was strong.' }] },
+  ],
+}
+
+const ROWS = [
+  ['name', 'score'],
+  ['alice', 91],
+  ['bob', 85],
+]
+
+describe('convert: data pipelines', () => {
+  it('records -> xlsx -> json roundtrip', async () => {
+    const records = [
+      { name: 'alice', score: 91 },
+      { name: 'bob', score: 85 },
+    ]
+    const result = await convert(records, { to: 'xlsx' })
+    expect(result.data).toBeInstanceOf(Uint8Array)
+    expect(result.filename).toBe('converted.xlsx')
+    const sheets = readXlsx(result.data as Uint8Array)
+    const back = await convert(writeXlsx(sheets), { to: 'json' })
+    expect(back.data).toEqual([
+      { name: 'alice', score: 91 },
+      { name: 'bob', score: 85 },
+    ])
+  })
+
+  it('csv string -> json with coercion', async () => {
+    const csvText = 'name,active,score\n"smith, john",true,42.5\nquiet,false,-3\n'
+    const result = await convert(csvText, { to: 'json', filename: 'people' })
+    expect(result.filename).toBe('people.json')
+    expect(result.mime).toBe('application/json')
+    expect(result.data).toEqual([
+      { name: 'smith, john', active: true, score: 42.5 },
+      { name: 'quiet', active: false, score: -3 },
+    ])
+  })
+
+  it('json array-of-arrays -> csv quoting', async () => {
+    const json = JSON.stringify([
+      ['a', 'b'],
+      ['x,y', 'say "hi"'],
+    ])
+    const result = await convert(json, { to: 'csv' })
+    expect(result.data).toBe('a,b\r\n"x,y","say ""hi"""\r\n')
+  })
+
+  it('xlsx -> pdf via table bridge', async () => {
+    const xlsxBytes = writeXlsx([{ name: 'Scores', rows: ROWS }])
+    const result = await convert(xlsxBytes, { to: 'pdf' })
+    const text = latin1ToString(result.data as Uint8Array)
+    expect(text.startsWith('%PDF-')).toBe(true)
+    expect(text).toContain('name')
+    expect(text).toContain('alice')
+  })
+
+  it('records -> docx contains a table when read back', async () => {
+    const result = await convert(
+      ROWS.map(([name, score]) => ({ name, score })),
+      { to: 'docx' },
+    )
+    const ir = readDocx(result.data as Uint8Array)
+    const tables = ir.blocks.filter((block) => block.type === 'table')
+    expect(tables).toHaveLength(1)
+  })
+})
+
+describe('convert: document pipelines', () => {
+  it('pdf -> txt extracts text', async () => {
+    const pdfBytes = writePdf(DOC_IR)
+    const result = await convert(pdfBytes, { to: 'txt' })
+    expect(typeof result.data).toBe('string')
+    expect(result.data as string).toContain('Overview')
+    expect(result.data as string).toContain('Growth was strong.')
+  })
+
+  it('pdf -> docx keeps content readable by our docx reader', async () => {
+    const pdfBytes = writePdf(DOC_IR)
+    const result = await convert(pdfBytes, { to: 'docx' })
+    expect((result.data as Uint8Array)[0]).toBe(0x50)
+    const ir = readDocx(result.data as Uint8Array)
+    const allText = ir.blocks
+      .map((block) => (block.runs ? block.runs.map((run) => run.text).join('') : ''))
+      .join('\n')
+    expect(allText).toContain('Overview')
+    expect(allText).toContain('Growth was strong.')
+  })
+
+  it('html -> markdown', async () => {
+    const html = '<h2>Plan</h2><p>Ship <strong>fast</strong>.</p>'
+    const result = await convert(html, { to: 'md' })
+    expect(result.from).toBe('html')
+    expect(result.to).toBe('md')
+    expect(result.data as string).toContain('## Plan')
+    expect(result.data as string).toContain('**fast**')
+  })
+
+  it('markdown -> docx headings survive', async () => {
+    const md = '# Title\n\n- bullet one\n- bullet two\n\n1. first\n2. second\n'
+    const result = await convert(md, { to: 'docx' })
+    const ir = readDocx(result.data as Uint8Array)
+    const headings = ir.blocks.filter((block) => block.type === 'heading')
+    expect(headings).toHaveLength(1)
+    const listItems = ir.blocks.filter((block) => block.type === 'listItem')
+    expect(listItems).toHaveLength(4)
+  })
+
+  it('docx -> html roundtrip through IR', async () => {
+    const { writeDocx } = await import('@anyconv/docx')
+    const docxBytes = writeDocx(DOC_IR)
+    const result = await convert(docxBytes, { to: 'html' })
+    const html = result.data as string
+    expect(html).toContain('<h1>')
+    expect(html).toContain('<h1>Overview</h1>')
+  })
+
+  it('txt -> pdf renders every line', async () => {
+    const result = await convert('Line one.\n\nLine two.', { to: 'pdf', from: 'txt' })
+    expect(latin1ToString(result.data as Uint8Array).startsWith('%PDF-')).toBe(true)
+    const ir = readPdf(result.data as Uint8Array)
+    expect(ir.blocks.length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('convert: edges and errors', () => {
+  it('rejects unsupported pairs like pdf -> xlsx', async () => {
+    const pdfBytes = writePdf(DOC_IR)
+    await expect(convert(pdfBytes, { to: 'xlsx' })).rejects.toBeInstanceOf(
+      UnsupportedConversionError,
+    )
+  })
+
+  it('passes identical formats through untouched', async () => {
+    const result = await convert('a,b\n1,2', { to: 'csv' })
+    expect(result.from).toBe('csv')
+    expect(result.to).toBe('csv')
+    expect(result.data).toBe('a,b\n1,2')
+  })
+
+  it('honors explicit from override over detection', async () => {
+    const looksLikeJsonButIsTxt = '[not] {valid} json'
+    const result = await convert(looksLikeJsonButIsTxt, { to: 'txt', from: 'txt' })
+    expect(result.from).toBe('txt')
+    expect(result.data).toBe(looksLikeJsonButIsTxt)
+  })
+
+  it('throws for undetectable binary garbage without from hint', async () => {
+    await expect(convert(new Uint8Array([1, 2, 3, 4, 5]), { to: 'txt' })).rejects.toThrow()
+  })
+
+  it('derives filenames from File-like inputs when provided a filename option', async () => {
+    const result = await convert('hello', { to: 'md', filename: 'notes.md' })
+    expect(result.filename).toBe('notes.md')
+  })
+})

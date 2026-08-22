@@ -1,0 +1,66 @@
+﻿{
+    "name":  "@anyconv/convert",
+    "version":  "0.1.0",
+    "type":  "module",
+    "main":  "./dist/index.js",
+    "types":  "./dist/index.d.ts",
+    "exports":  {
+                    ".":  {
+                              "types":  "./dist/index.d.ts",
+                              "import":  "./dist/index.js"
+                          }
+                },
+    "files":  [
+                  "dist"
+              ],
+    "scripts":  {
+                    "build":  "tsc",
+                    "dev":  "tsc --watch",
+                    "lint":  "biome check src",
+                    "format":  "biome format --write src",
+                    "test":  "vitest run",
+                    "clean":  "node -e \"require(\u0027fs\u0027).rmSync(\u0027dist\u0027,{recursive:true,force:true})\""
+                },
+    "dependencies":  {
+                         "@anyconv/pdf":  "workspace:*",
+                         "@anyconv/docx":  "workspace:*",
+                         "@anyconv/core":  "workspace:*",
+                         "@anyconv/xlsx":  "workspace:*",
+                         "@anyconv/markup":  "workspace:*"
+                     },
+    "devDependencies":  {
+                            "typescript":  "^5.5.0",
+                            "vitest":  "^4.1.10"
+                        },
+    "sideEffects":  false,
+    "description":  "Universal file conversion for JavaScript — PDF, Word, Excel, CSV, JSON, HTML, Markdown. Zero dependencies, browser + Node.",
+    "keywords":  [
+                     "converter",
+                     "convert",
+                     "pdf-to-word",
+                     "word-to-pdf",
+                     "excel-to-json",
+                     "csv-to-json",
+                     "document-conversion",
+                     "file-conversion",
+                     "browser",
+                     "nodejs",
+                     "isomorphic"
+                 ],
+    "license":  "MIT",
+    "author":  "The anyconv authors",
+    "homepage":  "https://github.com/anyconv/anyconv#readme",
+    "repository":  {
+                       "url":  "git+https://github.com/anyconv/anyconv.git",
+                       "directory":  "packages/anyconv",
+                       "type":  "git"
+                   },
+    "bugs":  {
+                 "url":  "https://github.com/anyconv/anyconv/issues"
+             },
+    "publishConfig":  {
+                          "access":  "public"
+                      },
+    "prepublishOnly":  "pnpm run build"
+}
+
