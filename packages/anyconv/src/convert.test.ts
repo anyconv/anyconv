@@ -181,6 +181,89 @@ describe('convert: requested matrix paths', () => {
   })
 })
 
+describe('convert: reverse quadrant and explicit doc pairs', () => {
+  const htmlTable = '<table><tr><th>k</th><th>v</th></tr><tr><td>width</td><td>42</td></tr></table>'
+  const markdownTable = '# Data\n\n| k | v |\n| --- | --- |\n| width | 42 |\n'
+  const tsvText = 'k\tv\nwidth\t42'
+
+  it('pdf -> html renders heading text', async () => {
+    const result = await convert(writePdf(DOC_IR), { to: 'html' })
+    expect(result.data as string).toContain('<h1>Overview</h1>')
+    expect(result.data as string).toContain('Growth was strong.')
+  })
+
+  it('md -> html keeps headings, lists and formatting', async () => {
+    const md = '# Title\n\n- item\n\nShip **fast**.\n'
+    const html = await convert(md, { to: 'html' })
+    const text = html.data as string
+    expect(text).toContain('<h1>Title</h1>')
+    expect(text).toContain('<li>item</li>')
+    expect(text).toContain('<strong>fast</strong>')
+  })
+
+  it('html table -> xlsx roundtrip through readXlsx', async () => {
+    const result = await convert(htmlTable, { to: 'xlsx' })
+    const sheets = readXlsx(result.data as Uint8Array)
+    expect(sheets[0].rows).toEqual([
+      ['k', 'v'],
+      ['width', '42'],
+    ])
+  })
+
+  it('docx table -> csv string', async () => {
+    const { writeDocx } = await import('@anyconv/docx')
+    const docxBytes = writeDocx({
+      blocks: [
+        {
+          type: 'table',
+          rows: [
+            [
+              { runs: [{ text: 'name' }], header: true },
+              { runs: [{ text: 'qty' }], header: true },
+            ],
+            [{ runs: [{ text: 'bolts' }] }, { runs: [{ text: '12' }] }],
+          ],
+        },
+      ],
+    })
+    const result = await convert(docxBytes, { to: 'csv' })
+    expect(result.data).toBe('name,qty\r\nbolts,12\r\n')
+  })
+
+  it('md pipe table -> json (values stay strings)', async () => {
+    const result = await convert(markdownTable, { to: 'json' })
+    expect(result.from).toBe('md')
+    expect(result.data).toEqual([{ k: 'width', v: '42' }])
+  })
+
+  it('md table -> xlsx -> md table roundtrip', async () => {
+    const xlsxResult = await convert(markdownTable, { to: 'xlsx' })
+    const backToMd = await convert(xlsxResult.data as Uint8Array, {
+      to: 'md',
+      filename: 'data.md',
+    })
+    const md = backToMd.data as string
+    expect(md).toContain('| k | v |')
+    expect(md).toContain('| width | 42 |')
+  })
+
+  it('tsv input auto-detects as csv and coerces numbers', async () => {
+    const result = await convert(tsvText, { to: 'json' })
+    expect(result.from).toBe('csv')
+    expect(result.data).toEqual([{ k: 'width', v: 42 }])
+  })
+
+  it('document without tables rejects data targets with a clear error', async () => {
+    const { writeDocx } = await import('@anyconv/docx')
+    const plainDocx = writeDocx({
+      blocks: [{ type: 'paragraph', runs: [{ text: 'no tables here' }] }],
+    })
+    await expect(convert(plainDocx, { to: 'xlsx' })).rejects.toBeInstanceOf(
+      UnsupportedConversionError,
+    )
+  })
+})
+
 describe('convert: edges and errors', () => {
   it('rejects unsupported pairs like pdf -> xlsx', async () => {
     const pdfBytes = writePdf(DOC_IR)

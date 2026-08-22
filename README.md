@@ -51,13 +51,15 @@ Result: `{ data, mime, filename, from, to }` — `data` is typed per target form
 | From \ To | pdf | docx | xlsx | csv | json | html | md | txt |
 |---|---|---|---|---|---|---|---|---|
 | **pdf** | - | ✅ | | | | ✅ | ✅ | ✅ |
-| **docx** | ✅ | - | | | | ✅ | ✅ | ✅ |
+| **docx** | ✅ | - | ✅¹ | ✅¹ | ✅¹ | ✅ | ✅ | ✅ |
 | **xlsx** | ✅ | ✅ | - | ✅ | ✅ | ✅ | ✅ | |
-| **csv** | ✅ | ✅ | ✅ | - | ✅ | ✅ | ✅ | |
+| **csv/tsv** | ✅ | ✅ | ✅ | - | ✅ | ✅ | ✅ | |
 | **json** | ✅ | ✅ | ✅ | ✅ | - | ✅ | ✅ | |
-| **html** | ✅ | ✅ | | | | - | ✅ | ✅ |
-| **md** | ✅ | ✅ | | | | ✅ | - | ✅ |
+| **html** | ✅ | ✅ | ✅¹ | ✅¹ | ✅¹ | - | ✅ | ✅ |
+| **md** | ✅ | ✅ | ✅¹ | ✅¹ | ✅¹ | ✅ | - | ✅ |
 | **txt** | ✅ | ✅ | | | | ✅ | ✅ | - |
+
+¹ Table extraction — the document must contain at least one table; its tables become sheets. PDF sources are pending ruling-line table detection (roadmap B5).
 
 ## Status
 
