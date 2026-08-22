@@ -1,8 +1,8 @@
-﻿# anyconv â€” Implementation Plan
+# anyconv — Implementation Plan
 
 Single source of truth for what to build next. Update status markers as milestones complete.
 
-Status legend: `[ ]` todo Â· `[~]` in progress Â· `[x]` done
+Status legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ---
 
@@ -10,113 +10,80 @@ Status legend: `[ ]` todo Â· `[~]` in progress Â· `[x]` done
 
 ```
 input (Uint8Array | string | rows)
-        â”‚
-        â–¼
-  detectFormat()            @anyconv/core â€” magic bytes / heuristics
-        â”‚
-        â–¼
+        │
+        ▼
+  detectFormat()            @anyconv/core — magic bytes / heuristics
+        │
+        ▼
   READER (per format)       pdf / docx / xlsx / markup packages
-        â”‚                   binary formats â†’ IR; data formats â†’ SheetData[]
-        â–¼
+        │                   binary formats → IR; data formats → SheetData[]
+        ▼
   INTERMEDIATE MODELS
-    â”œâ”€â”€ DocumentIR { title?, blocks[] }      â€” flow documents
-    â”‚     blocks: heading | paragraph | listItem | table | pageBreak
-    â”‚     runs:   { text, bold?, italic?, underline?, code?, link? }
-    â””â”€â”€ SheetData[] { name, rows: unknown[][] } â€” tabular data
-        â”‚
-        â–¼
+    ├── DocumentIR { title?, blocks[] }      — flow documents
+    │     blocks: heading | paragraph | listItem | table | pageBreak
+    │     runs:   { text, bold?, italic?, underline?, code?, link? }
+    └── SheetData[] { name, rows: unknown[][] } — tabular data
+        │
+        ▼
   WRITER (per format)       same packages, inverse direction
-        â”‚
-        â–¼
+        │
+        ▼
 output ({ data, mime, filename })
 ```
 
-Key insight: every format package exposes a **reader â†’ IR/Sheets** and a **writer â† IR/Sheets**.
-The umbrella `convert()` only routes: detect â†’ read â†’ write. No format talks to another format directly.
+Key insight: every format package exposes a **reader → IR/Sheets** and a **writer ← IR/Sheets**.
+The umbrella `convert()` only routes: detect → read → write. No format talks to another format directly.
 
 Bridges inside umbrella:
-- `sheetsToIr(sheets)` â€” each sheet becomes a heading + table block (for xlsx/csv/json â†’ pdf/docx/html/md)
-- `irToSheets(ir)` â€” tables extracted from a document (for docx/pdf/html â†’ xlsx/csv) [later milestone]
+- `sheetsToIr(sheets)` — each sheet becomes a heading + table block (for xlsx/csv/json → pdf/docx/html/md)
 
 ---
 
-## Milestone 1 â€” Core infrastructure `[x]`
+## Milestone 1 — Core infrastructure `[x]`
 
 All in `packages/core/src/`:
 
-- [ ] `binary.ts` â€” `bytesToString(latin1)`, `stringToBytes(utf8)`, concat helpers
-- [ ] `crc32.ts` â€” table-based CRC-32 (~15 lines)
-- [ ] `inflate.ts` â€” raw DEFLATE decoder per RFC 1951 (stored + fixed + dynamic Huffman blocks). Puff-style canonical Huffman decode. ~250 lines.
-- [ ] `deflate.ts` â€” DEFLATE encoder using **stored blocks only** (valid stream, no compression) for v1; fixed-Huffman later if size matters
-- [ ] `zip.ts` â€” reader (EOCD scan â†’ central directory â†’ local headers; methods 0 & 8) and writer (stored entries)
-- [ ] `xml.ts` â€” small XML parser: elements, attributes, self-closing, comments, CDATA, entities (`&amp; &lt; &gt; &quot; &apos; &#123; &#xAB;`). Tree: `{ tag, attrs, children: (XmlNode | string)[] }`. Helpers: `children(node, tag)`, `descendants`, `textOf`, `escapeXml`. Namespaces kept as literal prefixed names (`w:p`) â€” no resolution needed.
+- [x] `binary.ts` — latin1/utf8 conversions, byte concat helpers
+- [x] `crc32.ts` — table-based CRC-32
+- [x] `inflate.ts` — raw DEFLATE decoder per RFC 1951 (stored + fixed + dynamic Huffman). Validated against real zlib streams.
+- [x] `deflate.ts` — DEFLATE encoder using stored blocks (valid stream, no compression) for v1
+- [x] `zip.ts` — reader (EOCD scan → central directory → local headers; methods 0 & 8) and writer (stored entries)
+- [x] `xml.ts` — small XML parser with entities, CDATA, comments; helpers `children`, `descendants`, `textOf`, `escapeXml`
 
-## Milestone 2 â€” DOCX read/write `[x]`
+## Milestone 2 — DOCX read/write `[x]`
 
-`packages/docx/src/`:
+- [x] Reader: unzip → `word/document.xml`; headings via pStyle/outlineLvl, lists via numbering.xml, runs with b/i/u/code, tables with tblHeader rows, page breaks, docProps title
+- [x] Writer: full package (Content_Types, rels, numbering, styles, tables, page breaks)
 
-- [ ] `reader.ts` â€” unzip â†’ parse `word/document.xml` â†’ walk body:
-  - `w:p` â†’ paragraph; `w:pStyle w:val="Heading1..6"` â†’ heading levels; `w:numPr` â†’ list item (ordered via `numbering.xml` numFmt lookup when present, else bullet)
-  - `w:r` runs: `w:t` text, `w:rPr` b/i/u/sz (half-points), `w:br`, `w:tab`
-  - `w:tbl` â†’ table rows/cells (cell paragraphs joined)
-  - hyperlinks: text only in v1
-- [ ] `writer.ts` â€” build zip with:
-  - `[Content_Types].xml`, `_rels/.rels`, `word/_rels/document.xml.rels`
-  - `word/document.xml` â€” paragraphs, headings via pStyle, runs with rPr, sectPr (A4 default)
-  - `word/numbering.xml` â€” one bullet abstractNum + one decimal abstractNum, referenced by numId
-  - tables: `w:tbl` with tblGrid + borders
-  - page breaks: `w:br w:type="page"`
+## Milestone 3 — XLSX read/write `[x]`
 
-## Milestone 3 â€” XLSX read/write `[x]`
+- [x] Reader: workbook + rels resolution, sharedStrings, typed cells (n/s/str/b/inlineStr), sparse grids
+- [x] Writer: inline strings, column widths, multi-sheet, sheetName option
 
-`packages/xlsx/src/`:
+## Milestone 4 — PDF read/write `[x]`
 
-- [ ] `reader.ts` â€” unzip â†’ `xl/workbook.xml` (sheet names + r:id) â†’ `xl/_rels/workbook.xml.rels` (targets) â†’ worksheets; shared strings from `xl/sharedStrings.xml`; cell types: n / s / str / b / inlineStr; column letters â†’ indices; missing cells â†’ null padding
-- [ ] `writer.ts` â€” zip with workbook.xml, rels, minimal styles.xml, per-sheet XML; inline strings (no sharedStrings management); boolean/number/string/null typing; optional column widths (max content length capped)
+- [x] `objects.ts` — tokenizer/parser for indirect objects and streams
+- [x] Reader: heuristic object scan, ObjStm expansion, ToUnicode CMaps, content-stream interpreter, line grouping, heading detection by font-size ratio
+- [x] `fonts.ts` — AFM width tables for the standard-14 fonts
+- [x] Writer: layout engine (wrapping, lists, tables with header repeat across pages, page breaks), uncompressed streams, correct xref assembly
 
-## Milestone 4 â€” PDF read/write `[x]`
+## Milestone 5 — Markup `[x]`
 
-The hardest milestone. `packages/pdf/src/`:
+- [x] HTML reader (subset tokenizer), HTML writer, Markdown writer, plain-text writer
+- [x] Markdown + plain-text readers for md/txt as sources
 
-- [ ] `objects.ts` â€” tokenizer/parser for indirect objects: numbers, names, strings (literal escapes + hex), arrays, dicts, refs, streams (`stream...endstream`)
-- [ ] `reader.ts`
-  - heuristic object scan (`/(\d+)\s+(\d+)\s+obj/g`) instead of trusting xref (robust); reject `/Encrypt`
-  - catalog â†’ pages tree â†’ pages; contents (single or array); resources fonts
-  - FlateDecode = zlib wrapper: skip 2-byte header â†’ raw inflate
-  - content-stream interpreter: BT/ET, Tf, Td/TD/Tm/T*/TL, Tj/'/"/TJ â†’ positioned text items `{text, x, y, size}`
-  - ToUnicode CMaps: codespacerange byte width, bfchar/beginbfrange maps (covers most modern PDFs; fallback latin1)
-  - line grouping by y-tolerance, x-sorted join with gap heuristics â†’ paragraphs; heading detection via font-size ratio vs body median
-- [ ] `fonts.ts` â€” AFM width tables (ASCII 32â€“126 exact) for Helvetica/Helvetica-Bold/Helvetica-Oblique, Times-Roman/Bold/Italic, Courier family (600 fixed); fallback 500
-- [ ] `writer.ts` â€” layout engine + serializer:
-  - objects: catalog, pages, page dicts, content streams (**uncompressed**, valid), standard-14 Type1 fonts with WinAnsiEncoding (no embedding)
-  - wrapping via font widths; headings scale; lists with hanging indent; tables with proportional columns, header shading, repeat-on-page-break; non-WinAnsi chars â†’ `?`
-  - xref table + trailer with correct byte offsets
+## Milestone 6 — Umbrella + CSV/JSON `[x]`
 
-## Milestone 5 â€” Markup `[ ]`
+- [x] core `csv.ts` — RFC4180 parser, delimiter sniffing, coercion, stringifier
+- [x] `packages/anyconv/`: input normalization, routing, bridges, typed result overloads, lazy engine loading
+- [x] Friendly errors for unsupported pairs
 
-`packages/markup/src/`:
+## Milestone 7 — Tests + polish `[~]`
 
-- [ ] `html-reader.ts` â€” stack-based subset tokenizer: h1â€“h6, p, div, br, hr, ul/ol/li (nesting depth), table/tr/th/td, b/strong/i/em/u/a/code/span/pre/blockquote; entity decoding; script/style dropped
-- [ ] `html-writer.ts` â€” semantic HTML serialization with escaping
-- [ ] `markdown-writer.ts` â€” GFM: #, ***, links, code, nested lists, pipe tables
-- [ ] `text-writer.ts` â€” plain text dump (tables tab-separated)
-
-## Milestone 6 â€” Umbrella + CSV/JSON `[ ]`
-
-- [ ] core: `csv.ts` â€” RFC4180 parser (quotes, embedded newlines), delimiter sniffing (`,` `;` `\t` `|`), stringifier; number/bool coercion for csvâ†’json
-- [ ] `packages/anyconv/src/`: input normalization (Blob/File via `arrayBuffer()` where available), routing table detectâ†’readâ†’write, bridges (`sheetsToIr`), filename/mime resolution, `supportedConversions()`
-- [ ] friendly errors: unsupported pairs listed explicitly
-
-## Milestone 7 â€” Tests + polish `[ ]`
-
-- [ ] roundtrip tests per path (fixtures generated by our own writers):
-  - docx â†’ read â†’ write â†’ read (IR equality)
-  - xlsx â†’ read â†’ write â†’ read (SheetData equality)
-  - pdf â†’ write â†’ read â†’ text contains original
-  - html/md/txt/csv/json direct assertions
-  - cross-format: pdfâ†’docxâ†’txt, jsonâ†’xlsxâ†’csv, htmlâ†’pdf starts with `%PDF`
-- [ ] README usage examples verified against real builds
-- [ ] publish prep: LICENSE, keywords, repo fields
+- [x] Roundtrip tests per path (81 tests green across six suites)
+- [x] README usage examples verified against real builds (docs/EXAMPLES.md)
+- [ ] Real-world corpus fixtures (Word/Excel/Acrobat-generated files)
+- [x] LICENSE, npm metadata, CI workflow
 
 ---
 
@@ -137,4 +104,3 @@ The hardest milestone. `packages/pdf/src/`:
 
 - Node >= 20, pnpm >= 9
 - Browsers: evergreen (ES2022 output)
-

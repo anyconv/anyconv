@@ -1,11 +1,11 @@
-﻿# anyconv Examples
+# anyconv Examples
 
-Practical recipes for every conversion path. All examples use the real API â€” copy, paste, run.
+Practical recipes for every conversion path. All examples use the real API — copy, paste, run.
 
 ## Install
 
 ```sh
-# Everything (umbrella package â€” recommended starting point)
+# Everything (umbrella package — recommended starting point)
 npm install @anyconv/convert
 
 # Or only what you need (each depends on @anyconv/core)
@@ -14,7 +14,7 @@ npm install @anyconv/docx     # DOCX read/write only
 npm install @anyconv/xlsx     # XLSX read/write only
 ```
 
-The umbrella loads format engines lazily â€” bundlers such as Vite, webpack and Rollup automatically split them into separate chunks, so a browser app only downloads the engines it actually uses.
+The umbrella loads format engines lazily — bundlers such as Vite, webpack and Rollup automatically split them into separate chunks, so a browser app only downloads the engines it actually uses.
 
 ## The one-liner
 
@@ -135,7 +135,7 @@ const docx = await convert(md.data, { to: 'docx', filename: 'notes.docx' }) // h
 
 ## Browser
 
-No server needed â€” anyconv runs entirely client-side. Files never leave the device.
+No server needed — anyconv runs entirely client-side. Files never leave the device.
 
 ### File input -> converted download
 
@@ -170,7 +170,7 @@ export function Converter({ to }: { to: Format }) {
   async function handleChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     if (!file) return
-    setStatus('Convertingâ€¦')
+    setStatus('Converting…')
     const bytes = new Uint8Array(await file.arrayBuffer())
     const { data, filename, mime } = await convert(bytes, { to })
     const url = URL.createObjectURL(new Blob([data], { type: mime }))
@@ -353,7 +353,7 @@ try {
 
 ## Keeping bundles small
 
-- Import `anyconv` once â€” format engines are loaded on demand and code-split automatically.
-- For absolute minimum installs, depend on individual packages (`@anyconv/pdf`, â€¦); they have zero runtime dependencies.
+- Import `anyconv` once — format engines are loaded on demand and code-split automatically.
+- For absolute minimum installs, depend on individual packages (`@anyconv/pdf`, …); they have zero runtime dependencies.
 - All packages declare `"sideEffects": false`, so unused exports tree-shake away.
 - No native binaries, no WASM payloads, no worker scripts to host.

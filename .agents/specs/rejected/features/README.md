@@ -1,3 +1,3 @@
-﻿# Rejected Features
+# Rejected Features
 Declined feature proposals with rationale.
 
