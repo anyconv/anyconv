@@ -26,7 +26,6 @@ describe('readHtml', () => {
       )
       .join('')
     expect(text).toBe('Plain bold italic')
-    void ir
   })
 
   it('decodes html entities', () => {

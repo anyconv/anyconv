@@ -6,9 +6,6 @@ import { readXlsx, writeXlsx } from '@anyconv/xlsx'
 import { describe, expect, it } from 'vitest'
 import { convert } from './convert.js'
 
-const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text)
-void utf8
-
 const DOC_IR: DocumentIR = {
   title: 'Report',
   blocks: [

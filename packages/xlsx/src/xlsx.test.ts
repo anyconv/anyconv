@@ -57,14 +57,9 @@ describe('writeXlsx + readXlsx roundtrip', () => {
   })
 
   it('handles sparse grids with gaps', () => {
-    const rows: unknown[][] = []
-    rows.push(['A'])
-    rows.push([])
-    rows[0].push(null, 'D')
     const sheets: SheetData[] = [{ name: 'Sparse', rows: [['a', null, null, 'd'], []] }]
     const readBack = readXlsx(writeXlsx(sheets))
     expect(readBack[0].rows).toEqual([['a', null, null, 'd'], []])
-    void rows
   })
 })
 

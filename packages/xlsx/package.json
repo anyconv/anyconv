@@ -1,56 +1,47 @@
 ﻿{
-    "name":  "@anyconv/xlsx",
-    "version":  "0.1.0",
-    "type":  "module",
-    "main":  "./dist/index.js",
-    "types":  "./dist/index.d.ts",
-    "exports":  {
-                    ".":  {
-                              "types":  "./dist/index.d.ts",
-                              "import":  "./dist/index.js"
-                          }
-                },
-    "files":  [
-                  "dist"
-              ],
-    "scripts":  {
-                    "build":  "tsc",
-                    "dev":  "tsc --watch",
-                    "lint":  "biome check src",
-                    "format":  "biome format --write src",
-                    "test":  "vitest run",
-                    "clean":  "node -e \"require(\u0027fs\u0027).rmSync(\u0027dist\u0027,{recursive:true,force:true})\""
-                },
-    "dependencies":  {
-                         "@anyconv/core":  "workspace:*"
-                     },
-    "devDependencies":  {
-                            "typescript":  "^5.5.0",
-                            "vitest":  "^4.1.10"
-                        },
-    "sideEffects":  false,
-    "description":  "Zero-dependency XLSX reader and writer (SpreadsheetML) for anyconv",
-    "keywords":  [
-                     "xlsx",
-                     "excel",
-                     "spreadsheet",
-                     "spreadsheetml",
-                     "workbook",
-                     "zero-dependency"
-                 ],
-    "license":  "MIT",
-    "author":  "The anyconv authors",
-    "homepage":  "https://github.com/anyconv/anyconv#readme",
-    "repository":  {
-                       "url":  "git+https://github.com/anyconv/anyconv.git",
-                       "directory":  "packages/xlsx",
-                       "type":  "git"
-                   },
-    "bugs":  {
-                 "url":  "https://github.com/anyconv/anyconv/issues"
-             },
-    "publishConfig":  {
-                          "access":  "public"
-                      },
-    "prepublishOnly":  "pnpm run build"
+  "name": "@anyconv/xlsx",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "lint": "biome check src",
+    "format": "biome format --write src",
+    "test": "vitest run",
+    "clean": "node -e \"require(\u0027fs\u0027).rmSync(\u0027dist\u0027,{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@anyconv/core": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "vitest": "^4.1.10"
+  },
+  "sideEffects": false,
+  "description": "Zero-dependency XLSX reader and writer (SpreadsheetML) for anyconv",
+  "keywords": ["xlsx", "excel", "spreadsheet", "spreadsheetml", "workbook", "zero-dependency"],
+  "license": "MIT",
+  "author": "The anyconv authors",
+  "homepage": "https://github.com/anyconv/anyconv#readme",
+  "repository": {
+    "url": "git+https://github.com/anyconv/anyconv.git",
+    "directory": "packages/xlsx",
+    "type": "git"
+  },
+  "bugs": {
+    "url": "https://github.com/anyconv/anyconv/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "prepublishOnly": "pnpm run build"
 }

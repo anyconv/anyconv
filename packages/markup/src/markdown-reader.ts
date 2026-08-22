@@ -1,4 +1,4 @@
-import type { Block, DocumentIR, InlineRun } from '@anyconv/core'
+﻿import type { Block, DocumentIR, InlineRun } from '@anyconv/core'
 
 interface InlineToken {
   text: string
@@ -75,7 +75,6 @@ export function readMarkdown(markdown: string): DocumentIR {
   const blocks: Block[] = []
   const lines = markdown.split(/\r?\n/)
   let paragraphLines: string[] = []
-  let listCounters: number[] = []
 
   const flushParagraph = (): void => {
     if (paragraphLines.length === 0) return
@@ -90,7 +89,6 @@ export function readMarkdown(markdown: string): DocumentIR {
     const headingMatch = /^(#{1,6})\s+(.*)$/.exec(line)
     if (headingMatch) {
       flushParagraph()
-      listCounters = []
       blocks.push({
         type: 'heading',
         level: headingMatch[1].length,
@@ -101,7 +99,6 @@ export function readMarkdown(markdown: string): DocumentIR {
 
     if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
       flushParagraph()
-      listCounters = []
       blocks.push({ type: 'pageBreak' })
       continue
     }
@@ -110,8 +107,6 @@ export function readMarkdown(markdown: string): DocumentIR {
     if (bulletMatch) {
       flushParagraph()
       const level = Math.floor(bulletMatch[1].length / 2)
-      while (listCounters.length <= level) listCounters.push(0)
-      listCounters.length = level + 1
       blocks.push({
         type: 'listItem',
         ordered: false,
@@ -125,10 +120,6 @@ export function readMarkdown(markdown: string): DocumentIR {
     if (orderedMatch) {
       flushParagraph()
       const level = Math.floor(orderedMatch[1].length / 2)
-      while (listCounters.length <= level) listCounters.push(0)
-      listCounters.length = level + 1
-      listCounters[level]++
-      void listCounters
       blocks.push({
         type: 'listItem',
         ordered: true,
@@ -140,7 +131,6 @@ export function readMarkdown(markdown: string): DocumentIR {
 
     if (line.trim() === '') {
       flushParagraph()
-      listCounters = []
       continue
     }
 

@@ -254,9 +254,7 @@ export function readDocx(bytes: Uint8Array): DocumentIR {
       const titleElement = firstChild(coreRoot, 'dc:title') ?? descendants(coreRoot, 'dc:title')[0]
       const title = titleElement !== undefined ? textOf(titleElement).trim() : ''
       if (title !== '') return { title, blocks }
-    } catch {
-      void 0
-    }
+    } catch {}
   }
   return { blocks }
 }
