@@ -820,6 +820,32 @@ function isAllCaps(text: string): boolean {
   return letters === letters.toUpperCase()
 }
 
+function getPageHeight(pageDict: Map<string, unknown>, store: ObjectStore): number {
+  const boxKeys: string[] = ['MediaBox', 'CropBox']
+  for (const key of boxKeys) {
+    const box = store.resolve(pageDict.get(key))
+    if (Array.isArray(box) && box.length >= 4) {
+      const top = Number(box[3])
+      const bottom = Number(box[1])
+      if (Number.isFinite(top) && Number.isFinite(bottom)) {
+        const height = top - bottom
+        if (height > 100 && height < 3000) return height
+      }
+    }
+  }
+  return 792
+}
+
+function edgeBand(y: number, height: number): 'top' | 'bottom' | null {
+  if (y > height * 0.9) return 'top'
+  if (y < height * 0.1) return 'bottom'
+  return null
+}
+
+function normalizeEdgeKey(text: string, band: string): string {
+  return `${band}|${text.replace(/\s+/g, ' ').trim().toLowerCase()}`
+}
+
 function appendRuns(target: InlineRun[], incoming: InlineRun[]): void {
   for (const run of incoming) {
     const last = target[target.length - 1]
@@ -989,9 +1015,10 @@ export function readPdf(bytes: Uint8Array): DocumentIR {
   }
   walkPages(pagesRoot, 0)
 
-  const blocks: Block[] = []
+  const perPage: Array<{ groups: LineGroup[]; bodySize: number; height: number }> = []
   for (const pageDict of pageDicts) {
     const fonts = loadFontStates(store, pageDict)
+    const height = getPageHeight(pageDict, store)
     const rawContents = pageDict.get('Contents')
     const contentsValue = store.resolve(rawContents)
     const contentParts: Uint8Array[] = []
@@ -1019,11 +1046,57 @@ export function readPdf(bytes: Uint8Array): DocumentIR {
     try {
       const items = interpretContent(merged, fonts)
       const groups = groupIntoLines(items)
-      const bodySize = medianSize(groups)
-      blocks.push(...blocksFromGroups(groups, bodySize))
+      const bodySize = groups.length > 0 ? medianSize(groups) : 11
+      perPage.push({ groups, bodySize, height })
     } catch (error) {
       throw new ParseError('pdf', error instanceof Error ? error.message : String(error))
     }
+  }
+
+  if (perPage.length >= 2) {
+    const edgeKeyPages = new Map<string, Set<number>>()
+    for (let pageIndex = 0; pageIndex < perPage.length; pageIndex++) {
+      const { groups, height } = perPage[pageIndex]
+      for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
+        const group = groups[groupIndex]
+        const band = edgeBand(group.y, height)
+        if (band === null) continue
+        if (tryTable(groups, groupIndex) !== null) continue
+        const key = normalizeEdgeKey(group.lines[0], band)
+        if (key.length < 6) continue
+        let pages = edgeKeyPages.get(key)
+        if (pages === undefined) {
+          pages = new Set<number>()
+          edgeKeyPages.set(key, pages)
+        }
+        pages.add(pageIndex)
+      }
+    }
+    const repeatingKeys = new Set<string>()
+    for (const [key, pages] of edgeKeyPages) {
+      if (pages.size >= 2) repeatingKeys.add(key)
+    }
+
+    if (repeatingKeys.size > 0) {
+      for (const entry of perPage) {
+        const original = [...entry.groups]
+        entry.groups = entry.groups.filter((group, groupIndex) => {
+          const band = edgeBand(group.y, entry.height)
+          if (band === null) return true
+          if (tryTable(entry.groups, groupIndex) !== null) return true
+          const key = normalizeEdgeKey(group.lines[0], band)
+          return !repeatingKeys.has(key)
+        })
+        if (entry.groups.length === 0 && original.length > 0) entry.groups = original
+        entry.bodySize = entry.groups.length > 0 ? medianSize(entry.groups) : entry.bodySize
+      }
+    }
+  }
+
+  const blocks: Block[] = []
+  for (const { groups, bodySize } of perPage) {
+    if (groups.length === 0) continue
+    blocks.push(...blocksFromGroups(groups, bodySize))
   }
 
   return { blocks }
