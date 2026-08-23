@@ -254,7 +254,10 @@ function loadFontStates(
     const toUnicode = store.resolve(dictOf(fontDict).get('ToUnicode'))
     if (isStream(toUnicode as PdfValue)) {
       try {
-        fontState = { ...fontState, ...parseToUnicode(latin1ToString(decodePdfStream(toUnicode as PdfStream))) }
+        fontState = {
+          ...fontState,
+          ...parseToUnicode(latin1ToString(decodePdfStream(toUnicode as PdfStream))),
+        }
       } catch {}
     }
     states.set(key, fontState)
@@ -773,12 +776,10 @@ function tryTable(groups: LineGroup[], start: number): TableMatch | null {
   const populatedRows = rows.filter(
     (row) => row.filter((cells) => cells !== null && cells.length > 0).length >= 1,
   )
-  const meaningfulColumns = [...Array(columnCount).keys()].filter((c) => (usedColumns & (1 << c)) !== 0)
-  if (
-    populatedRows.length < 2 ||
-    meaningfulColumns.length < 2 ||
-    index - start < 2
-  ) {
+  const meaningfulColumns = [...Array(columnCount).keys()].filter(
+    (c) => (usedColumns & (1 << c)) !== 0,
+  )
+  if (populatedRows.length < 2 || meaningfulColumns.length < 2 || index - start < 2) {
     return null
   }
 
@@ -797,7 +798,11 @@ function tryTable(groups: LineGroup[], start: number): TableMatch | null {
         .map((run) => ({ ...run, text: run.text.replace(/\s+/g, ' ').trim() }))
         .filter((run) => run.text !== '')
       if (normalized.length > 1) {
-        const merged = normalized.map((r) => r.text).join(' ').replace(/\s+/g, ' ').trim()
+        const merged = normalized
+          .map((r) => r.text)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
         const anyBold = normalized.some((r) => r.bold)
         normalized = merged !== '' ? [{ text: merged, ...(anyBold ? { bold: true } : {}) }] : []
       }
@@ -809,7 +814,10 @@ function tryTable(groups: LineGroup[], start: number): TableMatch | null {
     tableRows.push(tableRow)
   }
   if (meaningfulColumns.length < columnCount) {
-    return { rows: tableRows.map((row) => row.filter((_, c) => (usedColumns & (1 << c)) !== 0)), end: index }
+    return {
+      rows: tableRows.map((row) => row.filter((_, c) => (usedColumns & (1 << c)) !== 0)),
+      end: index,
+    }
   }
   return { rows: tableRows, end: index }
 }
@@ -859,7 +867,6 @@ function appendRuns(target: InlineRun[], incoming: InlineRun[]): void {
 
 function blocksFromGroups(groups: LineGroup[], bodySize: number): Block[] {
   const blocks: Block[] = []
-  const pageLeft = groups.length > 0 ? Math.min(...groups.map((group) => group.x)) : 0
   let paragraphLines: InlineRun[][] = []
   let previousWasHeading = false
   let previous: LineGroup | null = null
@@ -907,12 +914,7 @@ function blocksFromGroups(groups: LineGroup[], bodySize: number): Block[] {
       level = 3
     }
 
-    if (
-      marker === null &&
-      level === 0 &&
-      lastListItem !== null &&
-      !previousWasHeading
-    ) {
+    if (marker === null && level === 0 && lastListItem !== null && !previousWasHeading) {
       const verticalGap = lastListItem.group.y - group.y
       const expectedHeight = lastListItem.group.size * 1.35
       if (verticalGap <= expectedHeight * 1.3) {

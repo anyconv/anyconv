@@ -98,16 +98,27 @@ export function classifyFont(baseName: string): ClassifiedFont {
   const lower = stripped.toLowerCase()
   const family = lower.includes('courier')
     ? 'courier'
-    : lower.includes('times') || lower.includes('roman') || lower.includes('serif') || lower.includes('georgia') || lower.includes('garamond')
+    : lower.includes('times') ||
+        lower.includes('roman') ||
+        lower.includes('serif') ||
+        lower.includes('georgia') ||
+        lower.includes('garamond')
       ? 'times'
       : 'helvetica'
   const bold =
-    lower.includes('bold') || lower.includes('black') || lower.includes('heavy') || lower.includes('semibold')
+    lower.includes('bold') ||
+    lower.includes('black') ||
+    lower.includes('heavy') ||
+    lower.includes('semibold')
   const italic = lower.includes('italic') || lower.includes('oblique')
   if (bold) return { key: `${family}-bold`, bold: true }
   if (italic) {
     const obliqueKey =
-      family === 'times' ? 'times-italic' : family === 'courier' ? 'courier-oblique' : 'helvetica-oblique'
+      family === 'times'
+        ? 'times-italic'
+        : family === 'courier'
+          ? 'courier-oblique'
+          : 'helvetica-oblique'
     return { key: obliqueKey, bold: false }
   }
   return { key: family, bold: false }
