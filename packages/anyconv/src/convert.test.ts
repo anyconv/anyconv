@@ -188,8 +188,9 @@ describe('convert: reverse quadrant and explicit doc pairs', () => {
 
   it('pdf -> html renders heading text', async () => {
     const result = await convert(writePdf(DOC_IR), { to: 'html' })
-    expect(result.data as string).toContain('<h1>Overview</h1>')
-    expect(result.data as string).toContain('Growth was strong.')
+    const html = result.data as string
+    expect(html).toMatch(/<h1[^>]*>.*Overview.*<\/h1>/)
+    expect(html).toContain('Growth was strong.')
   })
 
   it('md -> html keeps headings, lists and formatting', async () => {

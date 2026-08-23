@@ -1,6 +1,7 @@
 import type { Block, DocumentIR, InlineRun, PdfWriteOptions, TableCell } from '@anyconv/core'
 import { FONT_BASE_NAMES, textWidth } from './fonts.js'
 import type { FontKey } from './fonts.js'
+import { stringToWin1252, win1252ByteFor } from './win1252.js'
 
 const PAGE_SIZES = {
   A4: [595.28, 841.89],
@@ -22,30 +23,14 @@ function faceFont(family: Family, face: Face): FontKey {
   return 'helvetica'
 }
 
-const CHAR_SUBSTITUTES: Record<string, string> = {
-  '\u2018': "'",
-  '\u2019': "'",
-  '\u201C': '"',
-  '\u201D': '"',
-  '\u2013': '-',
-  '\u2014': '--',
-  '\u2026': '...',
-  '\u00A0': ' ',
-  '\u2022': '-',
-  '\u00AB': '<',
-  '\u00BB': '>',
-}
-
 export function sanitizeText(text: string): string {
   let out = ''
   for (const ch of text) {
-    const substitute = CHAR_SUBSTITUTES[ch]
-    if (substitute !== undefined) {
-      out += substitute
+    if (ch === ' ' || ch === ' ') {
+      out += ' '
       continue
     }
-    const code = ch.codePointAt(0) ?? 63
-    out += code >= 32 && code <= 255 ? ch : '?'
+    out += win1252ByteFor(ch) !== null ? ch : '?'
   }
   return out
 }
@@ -333,9 +318,7 @@ function drawBlocks(layout: Layout, blocks: Block[]): void {
 }
 
 function latin1ToBytes(text: string): Uint8Array {
-  const bytes = new Uint8Array(text.length)
-  for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff
-  return bytes
+  return stringToWin1252(text)
 }
 
 function concatBytes(parts: Uint8Array[]): Uint8Array {

@@ -1,6 +1,7 @@
-import type { Block, DocumentIR } from '@anyconv/core'
+import type { Block, DocumentIR, InlineRun, TableCell } from '@anyconv/core'
 import { ParseError, inflateZlib, latin1ToString } from '@anyconv/core'
-import { textWidth } from './fonts.js'
+import { classifyFont, textWidth } from './fonts.js'
+import type { FontKey } from './fonts.js'
 import {
   PdfParser,
   decodeHexString,
@@ -12,23 +13,40 @@ import {
   isStream,
 } from './objects.js'
 import type { PdfStream, PdfValue } from './objects.js'
+import { win1252FromLatin1 } from './win1252.js'
 
 interface TextItem {
   text: string
   x: number
+  endX: number
   y: number
   size: number
+  bold: boolean
 }
 
 interface LineGroup {
   lines: string[]
+  runs: InlineRun[]
+  items: TextItem[]
   size: number
   y: number
+  x: number
+  endX: number
+  bold: boolean
 }
 
 interface FontState {
   map: Map<number, string> | null
   codeBytes: number
+  fontKey: FontKey
+  bold: boolean
+}
+
+const DEFAULT_FONT_STATE: FontState = {
+  map: null,
+  codeBytes: 1,
+  fontKey: 'helvetica',
+  bold: false,
 }
 
 function nameOf(value: unknown): string | null {
@@ -161,7 +179,12 @@ class ObjectStore {
   }
 }
 
-function parseToUnicode(text: string): FontState {
+interface CMapState {
+  map: Map<number, string> | null
+  codeBytes: number
+}
+
+function parseToUnicode(text: string): CMapState {
   const map = new Map<number, string>()
   let codeBytes = 1
   const spaceRange = /begincodespacerange\s+<([0-9A-Fa-f]+)>/.exec(text)
@@ -222,11 +245,16 @@ function loadFontStates(
   const fonts = store.resolve(dictOf(resources).get('Font'))
   for (const [key, fontValue] of dictOf(fonts)) {
     const fontDict = store.resolve(fontValue)
-    let fontState: FontState = { map: null, codeBytes: 1 }
+    let fontState: FontState = { ...DEFAULT_FONT_STATE }
+    const baseFont = nameOf(store.resolve(dictOf(fontDict).get('BaseFont')))
+    if (baseFont !== null) {
+      const classified = classifyFont(baseFont)
+      fontState = { ...fontState, fontKey: classified.key, bold: classified.bold }
+    }
     const toUnicode = store.resolve(dictOf(fontDict).get('ToUnicode'))
     if (isStream(toUnicode as PdfValue)) {
       try {
-        fontState = parseToUnicode(latin1ToString(decodePdfStream(toUnicode as PdfStream)))
+        fontState = { ...fontState, ...parseToUnicode(latin1ToString(decodePdfStream(toUnicode as PdfStream))) }
       } catch {}
     }
     states.set(key, fontState)
@@ -235,7 +263,7 @@ function loadFontStates(
 }
 
 function decodeGlyphs(state: FontState, raw: string): string {
-  if (state.map === null) return raw
+  if (state.map === null) return win1252FromLatin1(raw)
   const bytes: number[] = []
   for (let i = 0; i < raw.length; i++) bytes.push(raw.charCodeAt(i) & 0xff)
   let out = ''
@@ -247,7 +275,7 @@ function decodeGlyphs(state: FontState, raw: string): string {
     }
     const mapped = state.map.get(key)
     if (mapped !== undefined) out += mapped
-    else if (step === 1) out += String.fromCharCode(bytes[i])
+    else if (step === 1) out += win1252FromLatin1(String.fromCharCode(bytes[i]))
   }
   return out
 }
@@ -372,17 +400,26 @@ function interpretContent(content: Uint8Array, fonts: Map<string, FontState>): T
   let fontSize = 0
   let leading = 0
   let currentFontKey = ''
+  let currentState: FontState = { ...DEFAULT_FONT_STATE }
 
   const showPiece = (raw: string, cursorX: number): number => {
     if (fontSize <= 0) return cursorX
     const scale = Math.hypot(textMatrix[0], textMatrix[1])
     const effectiveSize = fontSize * scale
-    const state = fonts.get(currentFontKey) ?? { map: null, codeBytes: 1 }
-    const decoded = decodeGlyphs(state, raw)
+    const decoded = decodeGlyphs(currentState, raw)
     if (decoded.length > 0) {
-      items.push({ text: decoded, x: cursorX, y: textMatrix[5], size: effectiveSize })
+      const endX = cursorX + textWidth(currentState.fontKey, decoded, effectiveSize)
+      items.push({
+        text: decoded,
+        x: cursorX,
+        endX,
+        y: textMatrix[5],
+        size: effectiveSize,
+        bold: currentState.bold,
+      })
+      return endX
     }
-    return cursorX + textWidth('helvetica', decoded, effectiveSize)
+    return cursorX + textWidth(currentState.fontKey, decoded, effectiveSize)
   }
 
   const newline = (): void => {
@@ -423,6 +460,7 @@ function interpretContent(content: Uint8Array, fonts: Map<string, FontState>): T
         fontSize = popNum()
         const keyToken = operands.pop()
         currentFontKey = isNameToken(keyToken) ? keyToken.v : ''
+        currentState = fonts.get(currentFontKey) ?? { ...DEFAULT_FONT_STATE }
         break
       }
       case 'TL':
@@ -502,6 +540,41 @@ function interpretContent(content: Uint8Array, fonts: Map<string, FontState>): T
   return items
 }
 
+function runsFromItems(sorted: TextItem[]): { runs: InlineRun[]; text: string; boldChars: number } {
+  const runs: InlineRun[] = []
+  let text = ''
+  let prevEnd = 0
+  let boldChars = 0
+  let totalChars = 0
+  for (const item of sorted) {
+    const isSpacer = item.text === '\u00A0'
+    const clean = item.text.replace(/\s+/g, '')
+    if (!isSpacer && clean.length === 0 && item.text.trim() === '') continue
+    if (!isSpacer && item.bold) boldChars += clean.length
+    if (!isSpacer) totalChars += clean.length
+    const spaceBefore =
+      text !== '' && item.x - prevEnd > Math.max(item.size * 0.15, item.size * 0.02 + 1)
+    const last = runs[runs.length - 1]
+    if (last !== undefined && last.bold === item.bold) {
+      if (spaceBefore && !last.text.endsWith(' ') && !item.text.startsWith(' ')) {
+        last.text += ' '
+        text += ' '
+      }
+      last.text += item.text
+      text += item.text
+    } else {
+      const prefix = spaceBefore ? ' ' : ''
+      runs.push({
+        text: `${prefix}${item.text}`,
+        ...(item.bold ? { bold: true } : {}),
+      })
+      text += `${prefix}${item.text}`
+    }
+    prevEnd = item.endX
+  }
+  return { runs, text, boldChars: totalChars > 0 ? boldChars : 0 }
+}
+
 function groupIntoLines(items: TextItem[]): LineGroup[] {
   const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x)
   const groups: LineGroup[] = []
@@ -512,19 +585,19 @@ function groupIntoLines(items: TextItem[]): LineGroup[] {
   const flush = (): void => {
     if (current.length === 0) return
     current.sort((a, b) => a.x - b.x)
-    let text = ''
-    let prevEnd = 0
-    for (const item of current) {
-      if (text !== '') {
-        const gap = item.x - prevEnd
-        if (gap > item.size * 0.18) text += ' '
-      }
-      text += item.text
-      prevEnd = item.x + textWidth('helvetica', item.text, item.size)
-    }
-    const trimmed = text.trim()
+    const { runs, text, boldChars } = runsFromItems(current)
+    const trimmed = text.replace(/\s+/g, ' ').trim()
     if (trimmed !== '') {
-      groups.push({ lines: [trimmed], size: currentSize, y: currentY })
+      groups.push({
+        lines: [trimmed],
+        runs,
+        items: [...current],
+        size: currentSize,
+        y: currentY,
+        x: current[0].x,
+        endX: current[current.length - 1].endX,
+        bold: boldChars * 2 >= trimmed.length,
+      })
     }
     current = []
   }
@@ -565,22 +638,285 @@ function medianSize(groups: LineGroup[]): number {
   return best
 }
 
+const UNORDERED_MARKER =
+  /^[\u2022\u25CF\u25CB\u25E6\u25AA\u25A0\u25A1\u2023\u2043\u00B7\u2219\uF0B7o]\s+/u
+const DASH_MARKER = /^[-\u2013\u2014*]\s+(?!\d)/u
+const ORDERED_MARKER = /^(?:\d{1,3}|[a-zA-Z])[.)]\s+/u
+
+interface ListMatch {
+  ordered: boolean
+  markerLength: number
+}
+
+function matchListMarker(text: string): ListMatch | null {
+  const unordered = UNORDERED_MARKER.exec(text)
+  if (unordered !== null) return { ordered: false, markerLength: unordered[0].length }
+  const dash = DASH_MARKER.exec(text)
+  if (dash !== null) return { ordered: false, markerLength: dash[0].length }
+  const ordered = ORDERED_MARKER.exec(text)
+  if (ordered !== null) {
+    if (/^(19|20)\d{2}\s/.test(text)) return null
+    return { ordered: true, markerLength: ordered[0].length }
+  }
+  return null
+}
+
+function stripMarkerPrefix(runs: InlineRun[], markerLength: number): InlineRun[] {
+  let remaining = markerLength
+  const out: InlineRun[] = []
+  for (const run of runs) {
+    if (remaining > 0) {
+      if (run.text.length <= remaining) {
+        remaining -= run.text.length
+        continue
+      }
+      const rest = run.text.slice(remaining).replace(/^\s+/, '')
+      if (rest !== '') out.push({ ...run, text: rest })
+      remaining = 0
+    } else {
+      out.push(run)
+    }
+  }
+  return out
+}
+
+interface TableMatch {
+  rows: TableCell[][]
+  end: number
+}
+
+function clusterAnchors(xs: number[], tolerance: number): number[] {
+  const sorted = [...xs].sort((a, b) => a - b)
+  const anchors: number[] = []
+  let clusterStart = sorted[0]
+  let clusterEnd = sorted[0]
+  for (const x of sorted.slice(1)) {
+    if (x - clusterEnd <= tolerance) {
+      clusterEnd = x
+    } else {
+      anchors.push((clusterStart + clusterEnd) / 2)
+      clusterStart = x
+      clusterEnd = x
+    }
+  }
+  anchors.push((clusterStart + clusterEnd) / 2)
+  return anchors
+}
+
+function tryTable(groups: LineGroup[], start: number): TableMatch | null {
+  const first = groups[start]
+  if (first.items.length < 2) return null
+  if (matchListMarker(first.lines[0]) !== null) return null
+  const tolerance = Math.max(3, first.size * 0.9)
+  const anchors = clusterAnchors(
+    first.items.map((item) => item.x),
+    first.size * 0.8,
+  )
+  if (anchors.length < 2) return null
+  if (anchors[anchors.length - 1] - anchors[0] < first.size * 2.5) return null
+
+  const rows: TextItem[][][] = []
+  let currentRow: TextItem[][] | null = null
+  let usedColumns = 0
+  let index = start
+  while (index < groups.length) {
+    const group = groups[index]
+    if (matchListMarker(group.lines[0]) !== null) break
+    const assigned: (TextItem[] | null)[] = Array.from({ length: anchors.length }, () => null)
+    let covered = 0
+    for (const item of group.items) {
+      let best = -1
+      let bestDist = tolerance
+      for (let c = 0; c < anchors.length; c++) {
+        const dist = Math.abs(item.x - anchors[c])
+        if (dist <= bestDist) {
+          bestDist = dist
+          best = c
+        }
+      }
+      if (best >= 0) {
+        let bucket = assigned[best]
+        if (bucket === null) {
+          bucket = []
+          assigned[best] = bucket
+          covered++
+        }
+        bucket.push(item)
+      }
+    }
+    if (covered === 0) break
+    if (covered >= 2 || (assigned[0] !== null && currentRow === null)) {
+      if (currentRow !== null) rows.push(currentRow)
+      currentRow = assigned as TextItem[][]
+      for (let c = 0; c < anchors.length; c++) if (currentRow[c] !== null) usedColumns |= 1 << c
+    } else if (currentRow !== null && assigned[0] !== null && covered === 1) {
+      for (let c = 0; c < anchors.length; c++) {
+        const extra = assigned[c]
+        if (extra === null) continue
+        const target = currentRow[0]
+        if (target === undefined || target === null) {
+          currentRow[0] = extra
+          continue
+        }
+        const lastItem = target[target.length - 1]
+        if (lastItem !== undefined && !lastItem.text.endsWith(' ')) lastItem.text += ' '
+        target.push(...extra)
+      }
+    } else {
+      break
+    }
+    index++
+  }
+  if (currentRow !== null) rows.push(currentRow)
+
+  const columnCount = anchors.length
+  const populatedRows = rows.filter(
+    (row) => row.filter((cells) => cells !== null && cells.length > 0).length >= 1,
+  )
+  const meaningfulColumns = [...Array(columnCount).keys()].filter((c) => (usedColumns & (1 << c)) !== 0)
+  if (
+    populatedRows.length < 2 ||
+    meaningfulColumns.length < 2 ||
+    index - start < 2
+  ) {
+    return null
+  }
+
+  const tableRows: TableCell[][] = []
+  for (const row of populatedRows) {
+    const tableRow: TableCell[] = []
+    for (let c = 0; c < columnCount; c++) {
+      const cells = row[c]
+      if (cells === undefined || cells === null || cells.length === 0) {
+        tableRow.push({ runs: [{ text: '' }] })
+        continue
+      }
+      cells.sort((a, b) => a.x - b.x)
+      const { runs } = runsFromItems(cells)
+      let normalized = runs
+        .map((run) => ({ ...run, text: run.text.replace(/\s+/g, ' ').trim() }))
+        .filter((run) => run.text !== '')
+      if (normalized.length > 1) {
+        const merged = normalized.map((r) => r.text).join(' ').replace(/\s+/g, ' ').trim()
+        const anyBold = normalized.some((r) => r.bold)
+        normalized = merged !== '' ? [{ text: merged, ...(anyBold ? { bold: true } : {}) }] : []
+      }
+      tableRow.push({
+        runs: normalized.length > 0 ? normalized : [{ text: '' }],
+        ...(tableRows.length === 0 ? { header: true } : {}),
+      })
+    }
+    tableRows.push(tableRow)
+  }
+  if (meaningfulColumns.length < columnCount) {
+    return { rows: tableRows.map((row) => row.filter((_, c) => (usedColumns & (1 << c)) !== 0)), end: index }
+  }
+  return { rows: tableRows, end: index }
+}
+
+function isAllCaps(text: string): boolean {
+  const letters = text.replace(/[^A-Za-z]/g, '')
+  if (letters.length < 3) return false
+  return letters === letters.toUpperCase()
+}
+
+function appendRuns(target: InlineRun[], incoming: InlineRun[]): void {
+  for (const run of incoming) {
+    const last = target[target.length - 1]
+    if (last !== undefined && last.bold === run.bold) {
+      last.text += ` ${run.text}`
+    } else {
+      target.push({ ...(run.bold ? { bold: true } : {}), text: run.text })
+    }
+  }
+}
+
 function blocksFromGroups(groups: LineGroup[], bodySize: number): Block[] {
   const blocks: Block[] = []
-  let paragraphLines: string[] = []
+  const pageLeft = groups.length > 0 ? Math.min(...groups.map((group) => group.x)) : 0
+  let paragraphLines: InlineRun[][] = []
   let previousWasHeading = false
   let previous: LineGroup | null = null
+  let listBaseX: number | null = null
 
   const flushParagraph = (): void => {
     if (paragraphLines.length === 0) return
-    const text = paragraphLines.join(' ').replace(/\s+/g, ' ').trim()
-    if (text !== '') blocks.push({ type: 'paragraph', runs: [{ text }] })
+    const runs: InlineRun[] = []
+    for (const line of paragraphLines) appendRuns(runs, line)
+    const normalized = runs.map((run) => ({ ...run, text: run.text.replace(/\s+/g, ' ').trim() }))
+    const filtered = normalized.filter((run) => run.text !== '')
+    if (filtered.length > 0) blocks.push({ type: 'paragraph', runs: filtered })
     paragraphLines = []
   }
 
-  for (const group of groups) {
+  let index = 0
+  let lastListItem: { block: Extract<Block, { type: 'listItem' }>; group: LineGroup } | null = null
+  while (index < groups.length) {
+    const group = groups[index]
+
+    const table = tryTable(groups, index)
+    if (table !== null) {
+      flushParagraph()
+      blocks.push({ type: 'table', rows: table.rows })
+      listBaseX = null
+      lastListItem = null
+      previousWasHeading = false
+      previous = groups[table.end - 1]
+      index = table.end
+      continue
+    }
+
+    const text = group.lines.join(' ')
+    const marker = matchListMarker(text)
     const ratio = group.size / bodySize
-    const level = ratio >= 1.7 ? 1 : ratio >= 1.45 ? 2 : ratio >= 1.25 ? 3 : 0
+    let level = ratio >= 1.7 ? 1 : ratio >= 1.4 ? 2 : ratio >= 1.22 ? 3 : 0
+    if (
+      level === 0 &&
+      ratio >= 1.05 &&
+      (group.bold || isAllCaps(text)) &&
+      text.length <= 60 &&
+      text.split(' ').length <= 8 &&
+      !/[.,;:]$/.test(text)
+    ) {
+      level = 3
+    }
+
+    if (
+      marker === null &&
+      level === 0 &&
+      lastListItem !== null &&
+      !previousWasHeading
+    ) {
+      const verticalGap = lastListItem.group.y - group.y
+      const expectedHeight = lastListItem.group.size * 1.35
+      if (verticalGap <= expectedHeight * 1.3) {
+        appendRuns(lastListItem.block.runs, group.runs)
+        previous = group
+        index++
+        continue
+      }
+    }
+
+    if (marker !== null) {
+      flushParagraph()
+      if (listBaseX === null) listBaseX = group.x
+      const itemLevel = group.x - listBaseX > group.size * 2.5 ? 1 : 0
+      const itemBlock: Extract<Block, { type: 'listItem' }> = {
+        type: 'listItem',
+        ordered: marker.ordered,
+        level: itemLevel,
+        runs: stripMarkerPrefix(group.runs, marker.markerLength),
+      }
+      blocks.push(itemBlock)
+      lastListItem = { block: itemBlock, group }
+      previousWasHeading = false
+      previous = group
+      index++
+      continue
+    }
+
+    lastListItem = null
+
     let startsNewBlock = previous === null || level > 0 || previousWasHeading
     if (!startsNewBlock && previous !== null) {
       const verticalGap = previous.y - group.y
@@ -590,13 +926,14 @@ function blocksFromGroups(groups: LineGroup[], bodySize: number): Block[] {
     if (startsNewBlock) flushParagraph()
 
     if (level > 0) {
-      blocks.push({ type: 'heading', level, runs: [{ text: group.lines.join(' ') }] })
+      blocks.push({ type: 'heading', level, runs: group.runs })
       previousWasHeading = true
     } else {
-      paragraphLines.push(...group.lines)
+      paragraphLines.push(group.runs)
       previousWasHeading = false
     }
     previous = group
+    index++
   }
   flushParagraph()
   return blocks
