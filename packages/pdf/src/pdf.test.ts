@@ -1,4 +1,4 @@
-﻿import type { DocumentIR } from '@anyconv/core'
+import type { DocumentIR } from '@anyconv/core'
 import { latin1ToString } from '@anyconv/core'
 import { describe, expect, it } from 'vitest'
 import { readPdf } from './reader'

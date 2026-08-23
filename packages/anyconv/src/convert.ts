@@ -147,6 +147,21 @@ export function sheetsToIr(sheets: SheetData[]): DocumentIR {
   return { blocks }
 }
 
+const TABLE_SOURCE_FORMATS: readonly Format[] = ['docx', 'html', 'md']
+
+export function irToSheets(ir: DocumentIR): SheetData[] {
+  const tables = ir.blocks.filter(
+    (block): block is Extract<Block, { type: 'table' }> => block.type === 'table',
+  )
+  if (tables.length === 0) {
+    throw new UnsupportedConversionError('document without tables', 'a spreadsheet format')
+  }
+  return tables.map((table, index) => ({
+    name: index === 0 ? 'Sheet1' : `Table${index + 1}`,
+    rows: table.rows.map((row) => row.map((cell) => cell.runs.map((run) => run.text).join(''))),
+  }))
+}
+
 async function readSheets(source: NormalizedInput, from: Format): Promise<SheetData[]> {
   switch (from) {
     case 'xlsx':
@@ -246,6 +261,9 @@ export function supportedConversions(): [Format, Format][] {
       if (from !== to) pairs.push([from, to])
     }
   }
+  for (const from of TABLE_SOURCE_FORMATS) {
+    for (const to of DATA_FORMATS) pairs.push([from, to])
+  }
   return pairs
 }
 
@@ -301,7 +319,9 @@ export async function convert(
       : await writeDocument(sheetsToIr(sheets), to, options)
   } else {
     const ir = await readDocument(source, from)
-    data = await writeDocument(ir, to, options)
+    data = DATA_FORMATS.includes(to)
+      ? await writeSheets(irToSheets(ir), to, options)
+      : await writeDocument(ir, to, options)
   }
 
   return { data, mime, filename, from, to }

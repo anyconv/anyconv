@@ -51,13 +51,15 @@ Result: `{ data, mime, filename, from, to }` — `data` is typed per target form
 | From \ To | pdf | docx | xlsx | csv | json | html | md | txt |
 |---|---|---|---|---|---|---|---|---|
 | **pdf** | - | ✅ | | | | ✅ | ✅ | ✅ |
-| **docx** | ✅ | - | | | | ✅ | ✅ | ✅ |
+| **docx** | ✅ | - | ✅¹ | ✅¹ | ✅¹ | ✅ | ✅ | ✅ |
 | **xlsx** | ✅ | ✅ | - | ✅ | ✅ | ✅ | ✅ | |
-| **csv** | ✅ | ✅ | ✅ | - | ✅ | ✅ | ✅ | |
+| **csv/tsv** | ✅ | ✅ | ✅ | - | ✅ | ✅ | ✅ | |
 | **json** | ✅ | ✅ | ✅ | ✅ | - | ✅ | ✅ | |
-| **html** | ✅ | ✅ | | | | - | ✅ | ✅ |
-| **md** | ✅ | ✅ | | | | ✅ | - | ✅ |
+| **html** | ✅ | ✅ | ✅¹ | ✅¹ | ✅¹ | - | ✅ | ✅ |
+| **md** | ✅ | ✅ | ✅¹ | ✅¹ | ✅¹ | ✅ | - | ✅ |
 | **txt** | ✅ | ✅ | | | | ✅ | ✅ | - |
+
+¹ Table extraction — the document must contain at least one table; its tables become sheets. PDF sources are pending ruling-line table detection (roadmap B5).
 
 ## Status
 
@@ -85,6 +87,50 @@ pnpm build          # build all packages
 pnpm test           # run all vitest suites
 pnpm lint           # biome check across packages
 pnpm format         # biome format across packages
+```
+
+## Publishing to npm
+
+One-time setup:
+
+1. Create the free npm org **anyconv** at [npmjs.com/org/create](https://www.npmjs.com/org/create) — required for the `@anyconv/*` scope
+2. `npm login` (enable 2FA; you'll be prompted for an OTP on publish)
+3. Confirm metadata URLs in every `packages/*/package.json` point at the real repository
+
+Release flow:
+
+```sh
+# 1. Bump versions (example: patch bump everything)
+pnpm -r exec npm version patch
+
+# 2. Full verification from a clean tree
+pnpm install && pnpm build && pnpm test && pnpm lint
+
+# 3. Publish all packages — pnpm resolves workspace:* deps to real
+#    versions and publishes in dependency order (core -> formats -> convert)
+pnpm publish -r --no-git-checks --access public
+
+#    OTP is read from your authenticator when 2FA challenges appear;
+#    non-interactive environments can pass it once via:
+#    pnpm publish -r --no-git-checks --access public --otp=123456
+
+# 4. Tag the release
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Notes:
+
+- Each package declares `prepublishOnly: pnpm run build`, so stale `dist/` output can never ship
+- `files: ["dist"]` keeps tarballs minimal — only compiled JS + type declarations are published
+- Republishing the exact same version fails by design; bump before retrying
+- First-time scoped publishing requires the org to exist, otherwise npm rejects with 402/404
+
+Post-release smoke test:
+
+```sh
+mkdir smoke && cd smoke && npm init -y
+npm i @anyconv/convert
+node -e "import('@anyconv/convert').then(async m => { const r = await m.convert('a,b\n1,2', { to: 'json' }); console.log(r.data) })"
 ```
 
 ## License

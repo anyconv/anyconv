@@ -1,4 +1,4 @@
-import type { Block, DocumentIR, InlineRun } from '@anyconv/core'
+import type { Block, DocumentIR, InlineRun, TableCell } from '@anyconv/core'
 
 interface InlineToken {
   text: string
@@ -18,45 +18,71 @@ function parseInline(text: string): InlineRun[] {
     else tokens.push({ text: '', ...props })
   }
 
+  const appendPlain = (value: string): void => {
+    const last = tokens[tokens.length - 1]
+    const hasFormat =
+      last.bold === true || last.italic === true || last.code === true || last.link !== undefined
+    if (hasFormat) tokens.push({ text: value })
+    else last.text += value
+  }
+
+  const unescapeMarkdown = (value: string): string => value.replace(/\\(.)/g, '$1')
+
+  const appendUnescaped = (value: string): void => {
+    tokens[tokens.length - 1].text += unescapeMarkdown(value)
+  }
+
   while (index < text.length) {
+    if (text[index] === '\\' && index + 1 < text.length) {
+      appendPlain(text[index + 1])
+      index += 2
+      continue
+    }
     const rest = text.slice(index)
 
     const linkMatch = /^\[([^\]]+)\]\(([^)\s]+)\)/.exec(rest)
     if (linkMatch) {
       applyToLast({ link: linkMatch[2] })
-      tokens[tokens.length - 1].text += linkMatch[1]
+      appendUnescaped(linkMatch[1])
       index += linkMatch[0].length
       continue
     }
     const boldMatch = /^\*\*(.+?)\*\*/.exec(rest)
     if (boldMatch) {
       applyToLast({ bold: true })
-      tokens[tokens.length - 1].text += boldMatch[1]
+      appendUnescaped(boldMatch[1])
       index += boldMatch[0].length
       continue
     }
     const codeMatch = /^`([^`]+)`/.exec(rest)
     if (codeMatch) {
       applyToLast({ code: true })
-      tokens[tokens.length - 1].text += codeMatch[1]
+      appendUnescaped(codeMatch[1])
       index += codeMatch[0].length
+      continue
+    }
+    const strongMatch = /^__(.+?)__/.exec(rest)
+    if (strongMatch) {
+      applyToLast({ bold: true })
+      appendUnescaped(strongMatch[1])
+      index += strongMatch[0].length
       continue
     }
     const emMatch = /^\*([^*\s][^*]*)\*/.exec(rest)
     if (emMatch) {
       applyToLast({ italic: true })
-      tokens[tokens.length - 1].text += emMatch[1]
+      appendUnescaped(emMatch[1])
       index += emMatch[0].length
       continue
     }
     const underscoreMatch = /^_([^_\s][^_]*)_/.exec(rest)
     if (underscoreMatch) {
       applyToLast({ italic: true })
-      tokens[tokens.length - 1].text += underscoreMatch[1]
+      appendUnescaped(underscoreMatch[1])
       index += underscoreMatch[0].length
       continue
     }
-    tokens[tokens.length - 1].text += text[index]
+    appendPlain(text[index])
     index++
   }
 
@@ -75,7 +101,6 @@ export function readMarkdown(markdown: string): DocumentIR {
   const blocks: Block[] = []
   const lines = markdown.split(/\r?\n/)
   let paragraphLines: string[] = []
-  let listCounters: number[] = []
 
   const flushParagraph = (): void => {
     if (paragraphLines.length === 0) return
@@ -86,11 +111,12 @@ export function readMarkdown(markdown: string): DocumentIR {
     paragraphLines = []
   }
 
-  for (const line of lines) {
+  let skipUntil = 0
+  for (const [index, line] of lines.entries()) {
+    if (index < skipUntil) continue
     const headingMatch = /^(#{1,6})\s+(.*)$/.exec(line)
     if (headingMatch) {
       flushParagraph()
-      listCounters = []
       blocks.push({
         type: 'heading',
         level: headingMatch[1].length,
@@ -101,7 +127,6 @@ export function readMarkdown(markdown: string): DocumentIR {
 
     if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
       flushParagraph()
-      listCounters = []
       blocks.push({ type: 'pageBreak' })
       continue
     }
@@ -110,8 +135,6 @@ export function readMarkdown(markdown: string): DocumentIR {
     if (bulletMatch) {
       flushParagraph()
       const level = Math.floor(bulletMatch[1].length / 2)
-      while (listCounters.length <= level) listCounters.push(0)
-      listCounters.length = level + 1
       blocks.push({
         type: 'listItem',
         ordered: false,
@@ -125,10 +148,6 @@ export function readMarkdown(markdown: string): DocumentIR {
     if (orderedMatch) {
       flushParagraph()
       const level = Math.floor(orderedMatch[1].length / 2)
-      while (listCounters.length <= level) listCounters.push(0)
-      listCounters.length = level + 1
-      listCounters[level]++
-      void listCounters
       blocks.push({
         type: 'listItem',
         ordered: true,
@@ -138,9 +157,23 @@ export function readMarkdown(markdown: string): DocumentIR {
       continue
     }
 
+    if (isPipeRow(line) && index + 1 < lines.length && isSeparatorRow(lines[index + 1])) {
+      flushParagraph()
+      const rows: TableCell[][] = [
+        splitPipeRow(line).map((cell) => ({ runs: parseInline(cell), header: true })),
+      ]
+      let tableIndex = index + 2
+      while (tableIndex < lines.length && isPipeRow(lines[tableIndex])) {
+        rows.push(splitPipeRow(lines[tableIndex]).map((cell) => ({ runs: parseInline(cell) })))
+        tableIndex++
+      }
+      blocks.push({ type: 'table', rows })
+      skipUntil = tableIndex
+      continue
+    }
+
     if (line.trim() === '') {
       flushParagraph()
-      listCounters = []
       continue
     }
 
@@ -149,6 +182,20 @@ export function readMarkdown(markdown: string): DocumentIR {
   flushParagraph()
 
   return { blocks }
+}
+
+function splitPipeRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'))
+}
+
+function isPipeRow(line: string): boolean {
+  const trimmed = line.trim()
+  return trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.length > 1
+}
+
+function isSeparatorRow(line: string): boolean {
+  return /^\s*\|(\s*:?-+:?\s*\|)+\s*$/.test(line)
 }
 
 export function readText(text: string): DocumentIR {

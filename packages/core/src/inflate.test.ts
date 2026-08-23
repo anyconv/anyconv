@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { deflateRawStored } from './deflate.js'
 import { inflateRaw, inflateZlib } from './inflate.js'
 

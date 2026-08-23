@@ -2,6 +2,7 @@ import type { DocumentIR } from '@anyconv/core'
 import { describe, expect, it } from 'vitest'
 import { readHtml } from './html-reader.js'
 import { writeHtml } from './html-writer.js'
+import { readMarkdown } from './markdown-reader.js'
 import { writeMarkdown } from './markdown-writer.js'
 import { writePlainText } from './text-writer.js'
 
@@ -26,7 +27,6 @@ describe('readHtml', () => {
       )
       .join('')
     expect(text).toBe('Plain bold italic')
-    void ir
   })
 
   it('decodes html entities', () => {
@@ -140,6 +140,44 @@ describe('writeMarkdown', () => {
       blocks: [{ type: 'paragraph', runs: [{ text: 'x = 1', code: true }] }],
     })
     expect(md).toContain('`x = 1`')
+  })
+
+  it('parses GFM pipe tables with escaped pipes', () => {
+    const md = '| k | v |\n| --- | --- |\n| a\\|b | `x` |\n| c | d |'
+    const ir = readMarkdown(md)
+    expect(ir.blocks).toEqual([
+      {
+        type: 'table',
+        rows: [
+          [
+            { runs: [{ text: 'k' }], header: true },
+            { runs: [{ text: 'v' }], header: true },
+          ],
+          [{ runs: [{ text: 'a|b' }] }, { runs: [{ text: 'x', code: true }] }],
+          [{ runs: [{ text: 'c' }] }, { runs: [{ text: 'd' }] }],
+        ],
+      },
+    ])
+  })
+
+  it('roundtrips markdown tables through write -> read', () => {
+    const ir: DocumentIR = {
+      blocks: [
+        { type: 'heading', level: 3, runs: [{ text: 'T' }] },
+        {
+          type: 'table',
+          rows: [
+            [
+              { runs: [{ text: 'H1' }], header: true },
+              { runs: [{ text: 'H2' }], header: true },
+            ],
+            [{ runs: [{ text: 'pipe | here' }] }, { runs: [{ text: '*lit*', bold: true }] }],
+          ],
+        },
+      ],
+    }
+    const roundTripped = readMarkdown(writeMarkdown(ir))
+    expect(roundTripped.blocks[1]).toEqual(ir.blocks[1])
   })
 })
 

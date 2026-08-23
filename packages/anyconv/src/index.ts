@@ -1,5 +1,5 @@
 export type { ConvertInput } from './convert.js'
-export { convert, supportedConversions, sheetsToIr } from './convert.js'
+export { convert, supportedConversions, sheetsToIr, irToSheets } from './convert.js'
 export type { Format, ConvertOptions, ConvertResult, DocumentIR, SheetData } from '@anyconv/core'
 export {
   AnyConvError,

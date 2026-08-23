@@ -1,4 +1,4 @@
-﻿import { concatBytes } from './binary.js'
+import { concatBytes } from './binary.js'
 import { crc32 } from './crc32.js'
 import { inflateRaw } from './inflate.js'
 

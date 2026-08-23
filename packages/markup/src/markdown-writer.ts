@@ -10,10 +10,35 @@ export function runsToMarkdown(runs: InlineRun[]): string {
       out += ' '.repeat(run.text.length)
       continue
     }
-    let marked = core.replace(/([\\`*_[\]])/g, '\\$1')
-    if (run.code) marked = `\`${core}\``
-    if (run.bold) marked = `**${marked}**`
-    if (run.italic) marked = `*${marked}*`
+    const escaped = core.replace(/([\\`*_[\]])/g, '\\$1')
+    let marked: string
+    if (run.code) {
+      marked = `\`${core}\``
+    } else if (run.bold && run.italic) {
+      marked = `<strong><em>${escaped}</em></strong>`
+    } else if (run.bold) {
+      if (core.startsWith('*') || core.endsWith('*')) {
+        marked =
+          core.startsWith('_') || core.endsWith('_')
+            ? `<strong>${escaped}</strong>`
+            : `__${escaped}__`
+      } else {
+        marked = `**${escaped}**`
+      }
+    } else if (run.italic) {
+      if (
+        core.startsWith('*') ||
+        core.endsWith('*') ||
+        core.startsWith('_') ||
+        core.endsWith('_')
+      ) {
+        marked = `<em>${escaped}</em>`
+      } else {
+        marked = `*${escaped}*`
+      }
+    } else {
+      marked = escaped
+    }
     if (run.underline) marked = `<u>${marked}</u>`
     if (run.link !== undefined && run.link !== '') marked = `[${marked}](${run.link})`
     out += `${' '.repeat(leading)}${marked}${' '.repeat(trailing)}`
@@ -76,9 +101,10 @@ export function writeMarkdown(ir: DocumentIR): string {
               .trim(),
           ).join(' | ')} |`
         if (block.rows.length > 0) {
-          parts.push(rowLine(block.rows[0]))
-          parts.push(`| ${Array.from({ length: columnCount }, () => '---').join(' | ')} |`)
-          for (const row of block.rows.slice(1)) parts.push(rowLine(row))
+          const tableLines = [rowLine(block.rows[0])]
+          tableLines.push(`| ${Array.from({ length: columnCount }, () => '---').join(' | ')} |`)
+          for (const row of block.rows.slice(1)) tableLines.push(rowLine(row))
+          parts.push(tableLines.join('\n'))
         }
         break
       }

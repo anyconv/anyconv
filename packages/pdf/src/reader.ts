@@ -1,4 +1,4 @@
-﻿import type { Block, DocumentIR } from '@anyconv/core'
+import type { Block, DocumentIR } from '@anyconv/core'
 import { ParseError, inflateZlib, latin1ToString } from '@anyconv/core'
 import { textWidth } from './fonts.js'
 import {
@@ -122,9 +122,7 @@ class ObjectStore {
         try {
           const result = innerParser.parseValue(first + pair.off)
           this.embedded.set(pair.num, result.value)
-        } catch {
-          void 0
-        }
+        } catch {}
       }
     }
   }
@@ -224,15 +222,14 @@ function loadFontStates(
   const fonts = store.resolve(dictOf(resources).get('Font'))
   for (const [key, fontValue] of dictOf(fonts)) {
     const fontDict = store.resolve(fontValue)
+    let fontState: FontState = { map: null, codeBytes: 1 }
     const toUnicode = store.resolve(dictOf(fontDict).get('ToUnicode'))
     if (isStream(toUnicode as PdfValue)) {
       try {
-        states.set(key, parseToUnicode(latin1ToString(decodePdfStream(toUnicode as PdfStream))))
-      } catch {
-        void 0
-      }
+        fontState = parseToUnicode(latin1ToString(decodePdfStream(toUnicode as PdfStream)))
+      } catch {}
     }
-    if (!states.has(key)) states.set(key, { map: null, codeBytes: 1 })
+    states.set(key, fontState)
   }
   return states
 }
@@ -634,9 +631,7 @@ export function readPdf(bytes: Uint8Array): DocumentIR {
           catalog = loaded.value
           break
         }
-      } catch {
-        void 0
-      }
+      } catch {}
     }
   }
   if (catalog === null) throw new ParseError('pdf', 'document catalog not found')
@@ -668,9 +663,7 @@ export function readPdf(bytes: Uint8Array): DocumentIR {
       if (isStream(resolved as PdfValue)) {
         try {
           contentParts.push(decodePdfStream(resolved as PdfStream))
-        } catch {
-          void 0
-        }
+        } catch {}
       } else if (Array.isArray(resolved)) {
         for (const part of resolved) collect(part)
       }

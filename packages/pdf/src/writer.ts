@@ -1,4 +1,4 @@
-﻿import type { Block, DocumentIR, InlineRun, PdfWriteOptions, TableCell } from '@anyconv/core'
+import type { Block, DocumentIR, InlineRun, PdfWriteOptions, TableCell } from '@anyconv/core'
 import { FONT_BASE_NAMES, textWidth } from './fonts.js'
 import type { FontKey } from './fonts.js'
 

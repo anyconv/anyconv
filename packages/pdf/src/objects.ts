@@ -1,4 +1,4 @@
-﻿import { latin1ToString } from '@anyconv/core'
+import { latin1ToString } from '@anyconv/core'
 
 const WHITESPACE = new Set([0, 9, 10, 12, 13, 32])
 const DELIMITERS = new Set([40, 41, 60, 62, 91, 93, 123, 125, 47, 37])

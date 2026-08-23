@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { readZip, writeZip } from './zip.js'
 
 describe('zip roundtrip', () => {

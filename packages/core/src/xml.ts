@@ -1,4 +1,4 @@
-﻿export interface XmlNode {
+export interface XmlNode {
   tag: string
   attrs: Record<string, string>
   children: (XmlNode | string)[]

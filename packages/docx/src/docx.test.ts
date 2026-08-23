@@ -1,4 +1,4 @@
-﻿import type { Block, DocumentIR } from '@anyconv/core'
+import type { Block, DocumentIR } from '@anyconv/core'
 import { stringToUtf8, writeZip } from '@anyconv/core'
 import { describe, expect, it } from 'vitest'
 import { readDocx } from './reader.js'
@@ -52,8 +52,9 @@ describe('writeDocx + readDocx roundtrip', () => {
 
   it('produces a readable zip with the expected parts', () => {
     const bytes = writeDocx(SAMPLE_IR)
-    void bytes
-    const ir = readDocx(writeDocx(SAMPLE_IR))
+    expect(bytes[0]).toBe(0x50)
+    expect(bytes[1]).toBe(0x4b)
+    const ir = readDocx(bytes)
     expect(ir.blocks.length).toBe(SAMPLE_IR.blocks.length)
   })
 

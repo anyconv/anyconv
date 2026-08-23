@@ -120,9 +120,7 @@ export function readXlsx(bytes: Uint8Array): SheetData[] {
           relTargets.set(id, target.replace(/^\//, '').replace(/^xl\//, ''))
         }
       }
-    } catch {
-      void 0
-    }
+    } catch {}
   }
 
   const sharedStrings = loadSharedStrings(files)
