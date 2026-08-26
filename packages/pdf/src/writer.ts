@@ -1,4 +1,13 @@
-import type { Block, DocumentIR, InlineRun, PdfWriteOptions, TableCell } from '@anyconv/core'
+import type {
+  Block,
+  DocumentIR,
+  InlineRun,
+  PdfHeaderFooter,
+  PdfMargins,
+  PdfPageNumbers,
+  PdfWriteOptions,
+  TableCell,
+} from '@anyconv/core'
 import { FONT_BASE_NAMES, textWidth } from './fonts.js'
 import type { FontKey } from './fonts.js'
 import { stringToWin1252, win1252ByteFor } from './win1252.js'
@@ -11,6 +20,81 @@ const PAGE_SIZES = {
 const HEADING_SCALE = [1.9, 1.55, 1.3, 1.15, 1.05, 1]
 const LINE_HEIGHT = 1.4
 const CELL_PADDING = 3
+const DEFAULT_MARGIN = 57
+const HEADER_FOOTER_FONT_SIZE = 9
+const HEADER_Y_OFFSET = 15
+const FOOTER_Y_OFFSET = 15
+
+function resolveMargins(options: PdfWriteOptions | undefined): {
+  top: number
+  bottom: number
+  left: number
+  right: number
+} {
+  const source = options?.margin ?? options?.padding
+  if (typeof source === 'number')
+    return { top: source, bottom: source, left: source, right: source }
+  if (source !== undefined && typeof source === 'object') {
+    return {
+      top: source.top ?? DEFAULT_MARGIN,
+      bottom: source.bottom ?? DEFAULT_MARGIN,
+      left: source.left ?? DEFAULT_MARGIN,
+      right: source.right ?? DEFAULT_MARGIN,
+    }
+  }
+  return {
+    top: DEFAULT_MARGIN,
+    bottom: DEFAULT_MARGIN,
+    left: DEFAULT_MARGIN,
+    right: DEFAULT_MARGIN,
+  }
+}
+
+function normalizeHeaderFooter(
+  value: string | PdfHeaderFooter | undefined,
+): Required<PdfHeaderFooter> | null {
+  if (value === undefined) return null
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (trimmed === '') return null
+    return { text: trimmed, fontSize: HEADER_FOOTER_FONT_SIZE, align: 'center' }
+  }
+  const text = value.text?.trim() ?? ''
+  if (text === '') return null
+  return {
+    text,
+    fontSize: value.fontSize ?? HEADER_FOOTER_FONT_SIZE,
+    align: value.align ?? 'center',
+  }
+}
+
+function normalizePageNumbers(
+  options: PdfWriteOptions | undefined,
+): Required<PdfPageNumbers> | null {
+  const raw = options?.pageNumbers ?? options?.showPageNumbers
+  if (raw === undefined || raw === false) return null
+  if (raw === true)
+    return {
+      enabled: true,
+      template: 'Page {page} of {total}',
+      fontSize: HEADER_FOOTER_FONT_SIZE,
+      align: 'center',
+    }
+  if (typeof raw === 'object') {
+    if (raw.enabled === false) return null
+    return {
+      enabled: true,
+      template: raw.template ?? 'Page {page} of {total}',
+      fontSize: raw.fontSize ?? HEADER_FOOTER_FONT_SIZE,
+      align: raw.align ?? 'center',
+    }
+  }
+  return null
+}
+
+function formatPageNumbers(template: string, page: number, total: number): string {
+  return template.replaceAll('{page}', String(page)).replaceAll('{total}', String(total))
+}
 
 type Face = Pick<InlineRun, 'bold' | 'italic' | 'underline' | 'code'>
 type Family = 'helvetica' | 'times' | 'courier'
@@ -89,10 +173,13 @@ function wrapRuns(
 class Layout {
   readonly width: number
   readonly height: number
-  readonly margin: number
+  readonly margins: { top: number; bottom: number; left: number; right: number }
   readonly bottom: number
   readonly family: Family
   readonly bodySize: number
+  readonly header: Required<PdfHeaderFooter> | null
+  readonly footer: Required<PdfHeaderFooter> | null
+  readonly pageNumbers: Required<PdfPageNumbers> | null
   readonly usedFonts: FontKey[] = []
   private finishedPages: string[][] = []
   private currentParts: string[] = []
@@ -103,19 +190,22 @@ class Layout {
     const landscape = options?.orientation === 'landscape'
     this.width = landscape ? size[1] : size[0]
     this.height = landscape ? size[0] : size[1]
-    this.margin = options?.margin ?? 57
-    this.bottom = this.margin
+    this.margins = resolveMargins(options)
+    this.bottom = this.margins.bottom
     this.family = options?.fontFamily ?? 'helvetica'
     this.bodySize = options?.fontSize ?? 11
-    this.y = this.height - this.margin
+    this.header = normalizeHeaderFooter(options?.header)
+    this.footer = normalizeHeaderFooter(options?.footer)
+    this.pageNumbers = normalizePageNumbers(options)
+    this.y = this.height - this.margins.top
   }
 
   get contentWidth(): number {
-    return this.width - 2 * this.margin
+    return this.width - this.margins.left - this.margins.right
   }
 
   get atTop(): boolean {
-    return this.y >= this.height - this.margin - 0.01
+    return this.y >= this.height - this.margins.top - 0.01
   }
 
   fontRef(key: FontKey): string {
@@ -130,7 +220,7 @@ class Layout {
   newPage(): void {
     this.finishedPages.push(this.currentParts)
     this.currentParts = []
-    this.y = this.height - this.margin
+    this.y = this.height - this.margins.top
   }
 
   ensureSpace(needed: number): void {
@@ -147,7 +237,7 @@ class Layout {
     const lineHeight = size * LINE_HEIGHT
     for (const lineRuns of lines) {
       this.ensureSpace(lineHeight)
-      let x = this.margin + indent
+      let x = this.margins.left + indent
       for (const run of lineRuns) {
         if (/^\s+$/.test(run.text)) {
           x += segmentWidth(run, size, this.family)
@@ -198,9 +288,9 @@ class Layout {
 
     const rowTop = this.y
     if (isHeader) {
-      this.fillRect(this.margin, rowTop - rowHeight, this.contentWidth, rowHeight, 0.88)
+      this.fillRect(this.margins.left, rowTop - rowHeight, this.contentWidth, rowHeight, 0.88)
     }
-    let x = this.margin
+    let x = this.margins.left
     for (let colIndex = 0; colIndex < columnWidths.length; colIndex++) {
       const cellX = x + CELL_PADDING
       const cellLines = wrappedCells[colIndex]
@@ -224,9 +314,9 @@ class Layout {
     }
 
     const borderColor = 0.65
-    this.fillRect(this.margin, rowTop, this.contentWidth, 0.5, borderColor)
-    this.fillRect(this.margin, rowTop - rowHeight, this.contentWidth, 0.5, borderColor)
-    let vx = this.margin
+    this.fillRect(this.margins.left, rowTop, this.contentWidth, 0.5, borderColor)
+    this.fillRect(this.margins.left, rowTop - rowHeight, this.contentWidth, 0.5, borderColor)
+    let vx = this.margins.left
     this.fillRect(vx, rowTop - rowHeight, 0.5, rowHeight, borderColor)
     for (const colWidth of columnWidths) {
       vx += colWidth
@@ -236,10 +326,51 @@ class Layout {
     this.y = rowTop - rowHeight
   }
 
+  private renderLine(text: string, y: number, fontSize: number, align: string): string {
+    const sanitized = sanitizeText(text)
+    const fontName = this.fontRef('helvetica')
+    const width = textWidth('helvetica', sanitized, fontSize)
+    let x = this.margins.left
+    if (align === 'center') x = (this.width - width) / 2
+    else if (align === 'right') x = this.width - this.margins.right - width
+    return `BT /${fontName} ${fontSize.toFixed(2)} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td (${escapePdfString(sanitized)}) Tj ET`
+  }
+
   pageContents(): string[] {
-    const pages = this.finishedPages.map((parts) => parts.join('\n'))
-    pages.push(this.currentParts.join('\n'))
-    return pages
+    const rawPages = this.finishedPages.map((parts) => parts.join('\n'))
+    rawPages.push(this.currentParts.join('\n'))
+    const total = rawPages.length
+    return rawPages.map((content, index) => {
+      const page = index + 1
+      const parts: string[] = []
+      if (this.header !== null) {
+        parts.push(
+          this.renderLine(
+            this.header.text,
+            this.height - HEADER_Y_OFFSET,
+            this.header.fontSize,
+            this.header.align,
+          ),
+        )
+      }
+      if (content.trim() !== '') parts.push(content)
+      const hasFooter = this.footer !== null
+      const hasNumbers = this.pageNumbers !== null
+      if (hasFooter && this.footer !== null) {
+        const footer = this.footer
+        const y =
+          hasNumbers && this.pageNumbers !== null
+            ? FOOTER_Y_OFFSET + this.pageNumbers.fontSize + 4
+            : FOOTER_Y_OFFSET
+        parts.push(this.renderLine(footer.text, y, footer.fontSize, footer.align))
+      }
+      if (hasNumbers && this.pageNumbers !== null) {
+        const pageNumbers = this.pageNumbers
+        const text = formatPageNumbers(pageNumbers.template, page, total)
+        parts.push(this.renderLine(text, FOOTER_Y_OFFSET, pageNumbers.fontSize, pageNumbers.align))
+      }
+      return parts.join('\n')
+    })
   }
 }
 

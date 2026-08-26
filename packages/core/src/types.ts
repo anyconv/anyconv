@@ -31,12 +31,37 @@ export interface SheetData {
   rows: unknown[][]
 }
 
+export interface PdfMargins {
+  top?: number
+  bottom?: number
+  left?: number
+  right?: number
+}
+
+export interface PdfHeaderFooter {
+  text?: string
+  fontSize?: number
+  align?: 'left' | 'center' | 'right'
+}
+
+export interface PdfPageNumbers {
+  enabled?: boolean
+  template?: string
+  fontSize?: number
+  align?: 'left' | 'center' | 'right'
+}
+
 export interface PdfWriteOptions {
   pageSize?: 'A4' | 'Letter'
   orientation?: 'portrait' | 'landscape'
-  margin?: number
+  margin?: number | PdfMargins
+  padding?: number | PdfMargins
   fontSize?: number
   fontFamily?: 'helvetica' | 'times' | 'courier'
+  header?: string | PdfHeaderFooter
+  footer?: string | PdfHeaderFooter
+  showPageNumbers?: boolean
+  pageNumbers?: boolean | PdfPageNumbers
 }
 
 export interface DocxWriteOptions {
@@ -46,6 +71,8 @@ export interface DocxWriteOptions {
 
 export interface XlsxWriteOptions {
   sheetName?: string
+  sheetNames?: string[]
+  sheets?: SheetData[]
 }
 
 export interface CsvOptions {

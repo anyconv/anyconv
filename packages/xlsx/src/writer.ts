@@ -72,6 +72,15 @@ export function writeXlsx(sheets: SheetData[], options?: XlsxWriteOptions): Uint
   if (options?.sheetName !== undefined && resolved.length > 0) {
     resolved[0] = { ...resolved[0], name: options.sheetName }
   }
+  if (options?.sheetNames !== undefined) {
+    for (let i = 0; i < resolved.length && i < options.sheetNames.length; i++) {
+      const name = options.sheetNames[i]
+      if (name !== undefined && name.trim() !== '') resolved[i] = { ...resolved[i], name }
+    }
+  }
+  if (options?.sheets !== undefined && options.sheets.length > 0) {
+    return writeXlsx(options.sheets, { ...options, sheets: undefined, sheetNames: undefined })
+  }
 
   const entries: ZipEntry[] = []
   let sheetsOverride = ''

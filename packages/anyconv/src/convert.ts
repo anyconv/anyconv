@@ -26,7 +26,14 @@ const loadDocx = (): Promise<DocxEngine> => import('@anyconv/docx')
 const loadXlsx = (): Promise<XlsxEngine> => import('@anyconv/xlsx')
 const loadMarkup = (): Promise<MarkupEngine> => import('@anyconv/markup')
 
-export type ConvertInput = Uint8Array | string | ArrayBuffer | Record<string, unknown>[]
+export type ConvertInput =
+  | Uint8Array
+  | string
+  | ArrayBuffer
+  | Record<string, unknown>[]
+  | unknown[][]
+  | SheetData
+  | SheetData[]
 
 const DOC_FORMATS: readonly Format[] = ['pdf', 'docx', 'html', 'md', 'txt']
 const DATA_FORMATS: readonly Format[] = ['xlsx', 'csv', 'json']
@@ -38,9 +45,29 @@ type NormalizedInput =
   | { kind: 'bytes'; bytes: Uint8Array }
   | { kind: 'text'; text: string }
   | { kind: 'records'; records: Record<string, unknown>[] }
+  | { kind: 'rows'; rows: unknown[][] }
+  | { kind: 'sheets'; sheets: SheetData[] }
+  | { kind: 'sheet'; sheet: SheetData }
 
 function isBlob(value: unknown): value is Blob {
   return typeof Blob !== 'undefined' && value instanceof Blob
+}
+
+function isSheetData(value: unknown): value is SheetData {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as SheetData).name === 'string' &&
+    Array.isArray((value as SheetData).rows)
+  )
+}
+
+function isSheetDataArray(value: unknown): value is SheetData[] {
+  return Array.isArray(value) && value.length > 0 && value.every(isSheetData)
+}
+
+function isRowsArray(value: unknown): value is unknown[][] {
+  return Array.isArray(value) && value.length > 0 && value.every((entry) => Array.isArray(entry))
 }
 
 async function normalizeInput(input: ConvertInput): Promise<NormalizedInput> {
@@ -48,13 +75,25 @@ async function normalizeInput(input: ConvertInput): Promise<NormalizedInput> {
   if (input instanceof Uint8Array) return { kind: 'bytes', bytes: input }
   if (input instanceof ArrayBuffer) return { kind: 'bytes', bytes: new Uint8Array(input) }
   if (isBlob(input)) return { kind: 'bytes', bytes: new Uint8Array(await input.arrayBuffer()) }
-  if (Array.isArray(input)) return { kind: 'records', records: input }
+  if (isSheetData(input)) return { kind: 'sheet', sheet: input }
+  if (Array.isArray(input)) {
+    if (input.length === 0) return { kind: 'records', records: [] }
+    if (isSheetDataArray(input)) return { kind: 'sheets', sheets: input }
+    if (isRowsArray(input)) return { kind: 'rows', rows: input }
+    return { kind: 'records', records: input as Record<string, unknown>[] }
+  }
   throw new UnsupportedConversionError(typeof input, 'any supported format')
 }
 
 function resolveFromFormat(source: NormalizedInput, explicit?: Format): Format {
   if (explicit !== undefined) return explicit
-  if (source.kind === 'records') return 'json'
+  if (
+    source.kind === 'records' ||
+    source.kind === 'rows' ||
+    source.kind === 'sheets' ||
+    source.kind === 'sheet'
+  )
+    return 'json'
   const detected = detectFormat(source.kind === 'bytes' ? source.bytes : source.text)
   if (detected === null) {
     throw new UnrecognizedFormatError('input is text but its format could not be determined')
@@ -163,6 +202,9 @@ export function irToSheets(ir: DocumentIR): SheetData[] {
 }
 
 async function readSheets(source: NormalizedInput, from: Format): Promise<SheetData[]> {
+  if (source.kind === 'rows') return [{ name: 'Sheet1', rows: source.rows }]
+  if (source.kind === 'sheet') return [source.sheet]
+  if (source.kind === 'sheets') return source.sheets
   switch (from) {
     case 'xlsx':
       return (await loadXlsx()).readXlsx(requireBytes(source))
@@ -227,8 +269,18 @@ async function writeSheets(
   options: ConvertOptions,
 ): Promise<Uint8Array | string | unknown> {
   switch (to) {
-    case 'xlsx':
-      return (await loadXlsx()).writeXlsx(sheets, options.xlsx)
+    case 'xlsx': {
+      let targetSheets = sheets
+      if (options.xlsx?.sheets !== undefined) targetSheets = options.xlsx.sheets
+      if (options.xlsx?.sheetNames !== undefined) {
+        const names = options.xlsx.sheetNames
+        targetSheets = targetSheets.map((sheet, index) => ({
+          ...sheet,
+          name: names[index] ?? sheet.name,
+        }))
+      }
+      return (await loadXlsx()).writeXlsx(targetSheets, options.xlsx)
+    }
     case 'csv':
       return stringifyCsv(sheets[0]?.rows ?? [], options.csv?.delimiter ?? ',')
     case 'json':
@@ -307,7 +359,16 @@ export async function convert(
         ? source.bytes.slice()
         : source.kind === 'text'
           ? source.text
-          : source.records.map((record) => ({ ...record }))
+          : source.kind === 'records'
+            ? source.records.map((record) => ({ ...record }))
+            : source.kind === 'rows'
+              ? source.rows.map((row) => [...row])
+              : source.kind === 'sheet'
+                ? { ...source.sheet, rows: source.sheet.rows.map((row) => [...row]) }
+                : source.sheets.map((sheet) => ({
+                    ...sheet,
+                    rows: sheet.rows.map((row) => [...row]),
+                  }))
     return { data, mime, filename, from, to }
   }
 
