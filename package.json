@@ -1,6 +1,6 @@
 {
   "name": "anyconv",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Zero-dependency document conversion toolkit for JavaScript — PDF, Word, Excel, CSV, HTML, Markdown. Browser + Node.",
   "scripts": {
