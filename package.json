@@ -1,23 +1,27 @@
 {
-    "name":  "anyconv",
-    "version":  "0.1.0",
-    "private":  true,
-    "description":  "Zero-dependency document conversion toolkit for JavaScript â€” PDF, Word, Excel, CSV, HTML, Markdown. Browser + Node.",
-    "scripts":  {
-                    "build":  "pnpm -r run build",
-                    "dev":  "pnpm -r --parallel run dev",
-                    "lint":  "pnpm -r run lint",
-                    "format":  "pnpm -r run format",
-                    "test":  "pnpm -r run test",
-                    "clean":  "pnpm -r run clean"
-                },
-    "devDependencies":  {
-                            "@biomejs/biome":  "^1.9.0",
-                            "typescript":  "^5.5.0"
-                        },
-    "engines":  {
-                    "node":  "\u003e=20.0.0",
-                    "pnpm":  "\u003e=9.0.0"
-                },
-    "license":  "MIT"
+  "name": "anyconv",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency document conversion toolkit for JavaScript — PDF, Word, Excel, CSV, HTML, Markdown. Browser + Node.",
+  "scripts": {
+    "build": "pnpm -r run build",
+    "dev": "pnpm -r --parallel run dev",
+    "lint": "pnpm -r run lint",
+    "format": "pnpm -r run format",
+    "test": "pnpm -r run test",
+    "clean": "pnpm -r run clean",
+    "version:patch": "pnpm -r exec pnpm version patch --no-git-tag-version",
+    "version:minor": "pnpm -r exec pnpm version minor --no-git-tag-version",
+    "version:major": "pnpm -r exec pnpm version major --no-git-tag-version",
+    "release": "pnpm build && pnpm test && pnpm -r publish"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.0",
+    "typescript": "^5.5.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "license": "MIT"
 }
